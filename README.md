@@ -12,6 +12,7 @@
 Turn a $20 Raspberry Pi RP2350 developer board into a Bitcoin hardware signer,
 built entirely in Rust. The [RP2350](https://www.raspberrypi.com/products/rp2350/) is a 150MHz dual core microcontroller with security features:
 
+- No WiFi or Bluetooth radios
 - One-time programmable fuses
 - Secure boot
 - Voltage and clock glitch detectors
@@ -135,6 +136,7 @@ emulator options (custom PSBT paths, wallet persistence, screenshots).
 - 3D printed case
 - Web flasher (WebUSB/WebSerial, so people can flash without installing
   `picotool`)
+- OCR model for reading handwritten seed phrases
 
 ## Security
 
