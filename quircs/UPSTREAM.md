@@ -7,11 +7,15 @@ contributors:
 - Crate: <https://crates.io/crates/quircs/0.10.3>
 - License: MIT (see `LICENSE`)
 
-Local changes replace `std` usage with `core` and `alloc`, use `libm` for
-floating-point rounding on bare-metal targets, and configure dependencies
-without their default `std` features.
+Local changes replace `std` usage with `core` and `alloc`, configure
+dependencies without their default `std` features, use single-precision `f32`
+geometry with fast reciprocal/rounding in `perspective_map` and `fitness_cell`,
+reuse an internal `u16` flood-fill stack, shrink `Datastream` to Version-40
+codeword bounds (`3,706` bytes), and fix a `timing_scan` Bresenham step bug on
+vertical-dominant lines.
 
-The local `identify_with_luma` entry point accepts a repeatable luminance
-callback. Histogram and thresholding read it directly, avoiding an intermediate
-grayscale allocation for RGB565 camera frames. The existing slice-based
+The local `identify_with_luma` and `identify_rows_lazy` entry points sample
+luminance in a single pass into the pixel workspace without a separate grayscale
+allocation, and allow callers to run `jiggle_perspective` lazily via
+`jiggle_grid` only when initial decoding fails. The existing slice-based
 `identify` API delegates to the same path.

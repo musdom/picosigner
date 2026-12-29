@@ -204,32 +204,32 @@ cross-checked against the `qrcode` crate in this crate's tests.
 ## QR decoder
 
 `quircs` is an MIT-licensed fork of `quircs` 0.10.3 converted to
-`no_std + alloc`. It uses `core`, `alloc`, and `libm`, and is tested against an
-upstream QR image fixture. Perspective calculations use `f32` so they execute
-on the RP2350's single-precision FPU. Release builds use `opt-level = 3`.
-The decoder shares the firmware's 128 KiB linked-list heap with the application.
+`no_std + alloc`. It uses `core` and `alloc`, and is tested against an
+upstream QR image fixture. Perspective calculations use `f32` with single
+reciprocal division and fast rounding so they execute on the RP2350's
+single-precision FPU without software `libm` calls. Release builds use
+`opt-level = 3`. The decoder shares the firmware's 128 KiB linked-list heap
+with the application, reuses a persistent flood-fill stack, and runs
+`jiggle_perspective` lazily only when initial decoding fails.
 
-`picosigner-qr` samples two 160 x 160 views directly from a stable 240 x 320
-RGB565 frame using `Rgb565View`. The native view is the centered 160 x 160
-crop. The wide view retains the original 120 x 160 downsampling, padded with
-white columns to preserve its aspect ratio. The larger native crop lets a QR
-occupy more of the captured frame without clipping its finder patterns.
+During QR scanning, the OV5640 outputs mirrored YUV422 (`0x501f = 0x00`,
+`0x4300 = 0x30`, `0x3821 = 0x06`) and PIO0 captures only the 8-bit `Y` luma
+bytes into two 76,800-byte half-slots inside the existing 153,600-byte static
+framebuffer (zero extra BSS). While camera DMA fills the back slot, Core 0
+streams the ready slot's top 256 rows to the LCD over 16-bit SPI0 DMA using
+4-row stack ping-pong strip buffers and decodes the ready slot directly via
+`Luma8View`.
 
-`quircs::Quirc::identify_with_luma()` samples luminance twice: once for the
-threshold histogram and once to populate its 16-bit region-label image. There
-is no separate grayscale allocation for QR scanning. Its pixel workspace is
-51,200 bytes, compared with 57,600 bytes for the old 120 x 160 grayscale and
-label buffers together. Region metadata and transport allocations are additional
-and still require heap headroom. Camera DMA is complete before sampling starts;
-preview conversion and overlays happen after decoding, preserving the source
-through both passes. Camera entropy retains its separate 120 x 160 sampling.
-
-`CameraScanViews` tries the last successful view first. If it fails, the other
-view is tried on the same captured frame, reusing the decoder. Failed frames
-can take two decode passes; successful frames usually need just one. Each pass
-examines more pixels than before, so hardware timing still needs comparison.
-Decoding stops after one successful payload per captured frame; the firmware
-passes PSBT fragments to the BBQr or UR collector for assembly.
+`Luma8View` samples either the native centered `160 x 160` crop or the unpadded
+`120 x 160` wide view directly from the 8-bit `Y` frame in a single row-strided
+pass into `quircs`'s 51,200-byte pixel workspace (avoiding both a separate
+grayscale allocation and white-padding bias in Otsu thresholding).
+`CameraScanViews::scan_single` scans one view per frame (alternating when idle
+and staying locked onto the active view across brief transition misses during
+multipart scans). `QuircDecoder` caches the successful orientation to avoid
+repeated `code.flip()` retries, and `UrPsbtCollector` skips repeated parsing
+on consecutive identical animation frames. Outside scan screens, the OV5640 is
+held in software standby with XCLK disabled.
 
 The camera adapter accepts up to 2048 decoded payload bytes per QR symbol.
 This covers Sparrow's normal-density BBQr bodies (up to 2000 characters,
@@ -266,5 +266,9 @@ These assignments come from
 
 ## Touch controller
 
-The built-in CST816D touchscreen controller uses I2C0: GPIO12 is SDA and
-GPIO13 is SCL. The driver lives in `rp2350-2inch-bsc/src/touch.rs`.
+The built-in CST816D touchscreen controller uses I2C0: GPIO12 is SDA,
+GPIO13 is SCL, and GPIO29 is the active-low interrupt output (`Touch_INT`).
+The firmware latches falling edges on GPIO29 in hardware so short taps during
+DMA or QR decoding are not missed, drives hold-bar ticks from `TIMER0` wall
+clock time with partial-row 16-bit SPI DMA updates, and debounces transient
+lift polls. The driver lives in `rp2350-2inch-bsc/src/touch.rs`.
