@@ -34,10 +34,12 @@ pub enum Orientation {
 
 impl Orientation {
     const fn dimensions(self) -> Size {
+        let width = crate::DISPLAY_WIDTH as u32;
+        let height = crate::DISPLAY_HEIGHT as u32;
         match self {
-            Self::Landscape | Self::LandscapeInverted => Size::new(320, 240),
+            Self::Landscape | Self::LandscapeInverted => Size::new(height, width),
             Self::Portrait | Self::PortraitTouchAligned | Self::PortraitInverted => {
-                Size::new(240, 320)
+                Size::new(width, height)
             }
         }
     }
