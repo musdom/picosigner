@@ -12,6 +12,9 @@ members = [
 default-members = ["picosigner"]
 resolver = "2"
 
+[workspace.dependencies]
+quircs = { path = "./quircs", package = "quircs-nostd" }
+
 [profile.dev]
 panic = "abort"
 
