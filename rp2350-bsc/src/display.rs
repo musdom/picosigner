@@ -75,15 +75,33 @@ where
     CS: OutputPin,
     RST: OutputPin,
 {
-    pub fn new(spi: SPI, dc: DC, cs: CS, rst: RST) -> Self {
+    /// Constructs the LCD with an explicit physical panel size.
+    ///
+    /// The profile dimensions describe the panel's native portrait/landscape
+    /// geometry. Call [`Self::init`] afterward to select the runtime
+    /// orientation and MADCTL mode.
+    pub fn new_profile(spi: SPI, dc: DC, cs: CS, rst: RST, profile: crate::BoardProfile) -> Self {
         Self {
             spi: Some(spi),
             dc,
             cs,
             rst,
-            size: Orientation::Landscape.dimensions(),
+            size: Size::new(profile.width as u32, profile.height as u32),
         }
     }
+
+    /// Reassembles a display previously consumed by [`Self::release`].
+    pub fn from_parts_profile(
+        spi: SPI,
+        dc: DC,
+        cs: CS,
+        rst: RST,
+        profile: crate::BoardProfile,
+    ) -> Self {
+        Self::new_profile(spi, dc, cs, rst, profile)
+    }
+
+    /// Constructs the LCD using the legacy 320 x 240 landscape default.
 
     /// Reassembles a display previously consumed by [`Self::release`].
     pub fn from_parts(spi: SPI, dc: DC, cs: CS, rst: RST, size: Size) -> Self {
