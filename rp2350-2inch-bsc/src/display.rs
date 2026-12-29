@@ -195,19 +195,34 @@ where
         let _ = self.cs.set_high();
     }
 
+    /// Selects a rectangular window and starts a continuous pixel write.
+    ///
+    /// Flushes SPI after sending the `0x2c` RAMWR command so the shift register
+    /// is idle (`BSY == 0`) before a caller switches SPI frame size or starts
+    /// DMA.
+    pub fn begin_window_write(&mut self, x: u16, y: u16, width: u16, height: u16) {
+        self.set_window(x, y, width, height);
+        let _ = self.spi().flush();
+        self.begin_pixels();
+    }
+
     /// Selects the entire visible area and starts a continuous pixel write.
     ///
     /// Call this before releasing the SPI peripheral for a framebuffer DMA
     /// transfer.
     pub fn begin_frame_write(&mut self) {
-        self.set_window(0, 0, self.size.width as u16, self.size.height as u16);
-        self.begin_pixels();
+        self.begin_window_write(0, 0, self.size.width as u16, self.size.height as u16);
     }
 
     /// Waits for SPI to become idle and ends a continuous pixel write.
     pub fn end_frame_write(&mut self) {
         let _ = self.spi().flush();
         self.end_pixels();
+    }
+
+    /// Alias for [`Self::end_frame_write`], paired with [`Self::begin_window_write`].
+    pub fn end_window_write(&mut self) {
+        self.end_frame_write();
     }
 
     /// Writes a complete panel-ready RGB565 framebuffer using blocking SPI.

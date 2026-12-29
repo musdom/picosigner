@@ -3,25 +3,28 @@ use picosigner::app::AppState;
 use picosigner::ui::{in_button, Fonts, DESCRIPTOR_BACK_BUTTON};
 use picosigner_qr::BbqrExport;
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
+use rp2350_2inch_bsc::framebuffer::{frame_mut, send_frame_dma16};
 use rp2350_2inch_bsc::{Cst816d, WaveshareLcd};
-
-use rp2350_2inch_bsc::framebuffer::frame_mut;
+use rp235x_hal::dma::SingleChannel;
 
 use super::{
     qr_views::{draw_signed_psbt_qr, render_signed_export_error},
     BACKLIGHT_DUTY,
 };
 
-pub fn run_signed_export<SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
+#[allow(clippy::too_many_arguments)]
+pub fn run_signed_export<CH, SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
     app: &AppState,
     fonts: &Fonts,
     display: &mut WaveshareLcd<SPI, DC, CS, RST>,
+    lcd_dma: &mut Option<CH>,
     touch: &mut Cst816d<TouchI2c>,
     backlight: &mut PWM,
     timer: &mut DELAY,
     backlight_level: &mut usize,
     mut poll_usb: impl FnMut(),
 ) where
+    CH: SingleChannel,
     SPI: embedded_hal::spi::SpiBus<u8>,
     DC: embedded_hal::digital::OutputPin,
     CS: embedded_hal::digital::OutputPin,
@@ -55,9 +58,9 @@ pub fn run_signed_export<SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
                     frame_index,
                     export.frame_count(),
                 );
-                display.write_frame(display_frame);
+                send_frame_dma16(display, lcd_dma, &mut poll_usb);
             }
-            // About three frames per second while polling touch frequently.
+            // About three frames per second while polling touch and USB frequently.
             for _ in 0..16 {
                 poll_usb();
                 handle_touch(
@@ -72,12 +75,15 @@ pub fn run_signed_export<SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
                 if exit {
                     break;
                 }
-                timer.delay_ms(20);
+                for _ in 0..20 {
+                    poll_usb();
+                    timer.delay_ms(1);
+                }
             }
             frame_index = (frame_index + 1) % export.frame_count();
         }
     } else {
-        render_signed_export_error(display, fonts);
+        render_signed_export_error(display, lcd_dma, fonts, &mut poll_usb);
         while !exit {
             poll_usb();
             handle_touch(
@@ -89,7 +95,10 @@ pub fn run_signed_export<SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
                 &mut tracker,
                 &mut exit,
             );
-            timer.delay_ms(20);
+            for _ in 0..20 {
+                poll_usb();
+                timer.delay_ms(1);
+            }
         }
     }
 }

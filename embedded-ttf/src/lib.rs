@@ -255,62 +255,79 @@ where
 
         let height = self.font_size as i32;
 
-        let mut pixels = Vec::new();
+        self.draw_background(width as u32, position, target)?;
 
         if let Some(text_color) = self.text_color {
+            let bg_color = match self.anti_aliasing {
+                AntiAliasing::BackgroundColor => self.background_color,
+                AntiAliasing::SolidColor(c) => Some(c),
+                AntiAliasing::None => None,
+            };
+            let fg_rgb = text_color.into();
+            let bg_rgb = bg_color.map(Into::into);
+            let mut batch = [Pixel(Point::zero(), text_color); 64];
+            let mut batch_len = 0usize;
+            let mut draw_err: Option<D::Error> = None;
+
             for g in glyphs.iter() {
+                if draw_err.is_some() {
+                    break;
+                }
                 if let Some(bb) = g.pixel_bounding_box() {
                     g.draw(|off_x, off_y, v| {
+                        if draw_err.is_some() {
+                            return;
+                        }
                         let off_x = off_x as i32 + bb.min.x;
                         let off_y = off_y as i32 + bb.min.y;
                         // There's still a possibility that the glyph clips the boundaries of the bitmap
-                        if off_x >= 0 && off_x < width as i32 && off_y >= 0 && off_y < height as i32
-                        {
+                        if off_x >= 0 && off_x < width && off_y >= 0 && off_y < height {
                             // rusttype's rasterizer can report coverage values
                             // slightly outside the nominal 0.0..=1.0 range.
                             // Clamp before conversion so alpha is always an
                             // 8-bit value.
                             let text_a = alpha_from_coverage(v);
 
-                            let bg_color = match self.anti_aliasing {
-                                AntiAliasing::BackgroundColor => self.background_color,
-                                AntiAliasing::SolidColor(c) => Some(c),
-                                AntiAliasing::None => None,
-                            };
-                            match bg_color {
-                                None => {
-                                    if text_a > 127 {
-                                        pixels.push(Pixel(
-                                            Point::new(position.x + off_x, position.y + off_y),
-                                            text_color,
-                                        ));
-                                    }
-                                }
-                                Some(color) => {
-                                    let a = text_a;
-                                    let fg = text_color.into();
-                                    let bg = color.into();
+                            let pixel = match bg_rgb {
+                                None => (text_a > 127).then_some(Pixel(
+                                    Point::new(position.x + off_x, position.y + off_y),
+                                    text_color,
+                                )),
+                                Some(bg) => {
                                     // Blend in u32. Even with a valid 8-bit
                                     // alpha, the two weighted u16 terms can
                                     // overflow when added in debug builds.
-                                    let new_r = blend_channel(a, fg.r(), bg.r());
-                                    let new_g = blend_channel(a, fg.g(), bg.g());
-                                    let new_b = blend_channel(a, fg.b(), bg.b());
-
-                                    pixels.push(Pixel(
+                                    let new_r = blend_channel(text_a, fg_rgb.r(), bg.r());
+                                    let new_g = blend_channel(text_a, fg_rgb.g(), bg.g());
+                                    let new_b = blend_channel(text_a, fg_rgb.b(), bg.b());
+                                    Some(Pixel(
                                         Point::new(position.x + off_x, position.y + off_y),
                                         Rgb888::new(new_r, new_g, new_b).into(),
-                                    ));
+                                    ))
+                                }
+                            };
+                            if let Some(pixel) = pixel {
+                                batch[batch_len] = pixel;
+                                batch_len += 1;
+                                if batch_len == batch.len() {
+                                    if let Err(err) = target.draw_iter(batch.iter().copied()) {
+                                        draw_err = Some(err);
+                                    }
+                                    batch_len = 0;
                                 }
                             }
                         }
                     });
                 }
             }
+            if let Some(err) = draw_err {
+                return Err(err);
+            }
+            if batch_len > 0 {
+                target.draw_iter(batch[..batch_len].iter().copied())?;
+            }
         }
 
-        self.draw_background(width as u32, position, target)?;
-        target.draw_iter(pixels)?;
         self.draw_strikethrough(width as u32, position, target)?;
         self.draw_underline(width as u32, position, target)?;
 
@@ -345,7 +362,7 @@ where
         let width = glyphs
             .iter()
             .rev()
-            .map(|g| g.position().x as f32 + g.unpositioned().h_metrics().advance_width)
+            .map(|g| g.position().x + g.unpositioned().h_metrics().advance_width)
             .next()
             .unwrap_or(0.0)
             .ceil() as f64;
