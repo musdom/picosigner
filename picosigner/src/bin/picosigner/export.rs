@@ -1,4 +1,4 @@
-use embedded_hal::{delay::DelayNs, i2c::I2c, pwm::SetDutyCycle};
+use embedded_hal::{delay::DelayNs, pwm::SetDutyCycle};
 use picosigner::app::AppState;
 use picosigner::ui::{in_button, Fonts, DESCRIPTOR_BACK_BUTTON};
 use picosigner_qr::BbqrExport;

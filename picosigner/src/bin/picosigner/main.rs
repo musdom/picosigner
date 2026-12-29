@@ -359,21 +359,18 @@ fn main() -> ! {
         touch
     };
     #[cfg(feature = "3inch")]
-    let mut shared_i2c = None;
+    let shared_i2c = core::cell::RefCell::new(hal::I2C::i2c1(
+        pac.I2C1,
+        touch_sda,
+        touch_scl,
+        400.kHz(),
+        &mut pac.RESETS,
+        &clocks.system_clock,
+    ));
     #[cfg(feature = "3inch")]
     let mut touch = {
-        let touch_i2c = hal::I2C::i2c1(
-            pac.I2C1,
-            touch_sda,
-            touch_scl,
-            400.kHz(),
-            &mut pac.RESETS,
-            &clocks.system_clock,
-        );
-        let shared = core::cell::RefCell::new(touch_i2c);
-        let mut touch = Ft6336u::new(SharedI2c::new(&shared));
+        let mut touch = Ft6336u::new(SharedI2c::new(&shared_i2c));
         let _ = touch.init();
-        shared_i2c = Some(shared);
         touch
     };
 
@@ -402,7 +399,7 @@ fn main() -> ! {
         &clocks.system_clock,
     );
     #[cfg(feature = "3inch")]
-    let mut camera = Ov5640::new(SharedI2c::new(shared_i2c.as_ref().unwrap()));
+    let mut camera = Ov5640::new(SharedI2c::new(&shared_i2c));
     #[cfg(not(feature = "3inch"))]
     let mut camera = Ov5640::new(camera_i2c);
     let mut camera_initialized = false;
