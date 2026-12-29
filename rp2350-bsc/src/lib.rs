@@ -19,6 +19,9 @@ use core::convert::Infallible;
 
 use rand_core::{CryptoRng, RngCore};
 
+pub mod profile;
+pub use profile::{BoardProfile, CameraPins, LcdPins, TouchBus, TouchController, TouchPins};
+
 #[cfg(feature = "embedded")]
 pub mod display;
 #[cfg(feature = "3inch")]
@@ -41,6 +44,13 @@ pub use ov5640::{CameraExposure, CameraFormat, Ov5640, SensorZoom};
 pub use rp2350::{Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng};
 #[cfg(feature = "embedded")]
 pub use touch::{Cst816d, TouchEvent, TouchPoint, TouchSample};
+
+#[cfg(not(feature = "3inch"))]
+pub use display_2inch::BOARD_PROFILE;
+#[cfg(feature = "3inch")]
+pub use display_3inch::BOARD_PROFILE;
+
+const _: () = assert!(BOARD_PROFILE.width > 0 && BOARD_PROFILE.height > 0);
 
 #[cfg(any(feature = "2inch", not(feature = "3inch")))]
 #[path = "2inch/mod.rs"]
@@ -1224,5 +1234,42 @@ mod tests {
         assert!(a.claim_slice(9).is_none());
         assert!(!a.is_claimed());
         assert!(a.claim().is_some());
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn selected_profile_matches_display_dimensions() {
+        assert_eq!(BOARD_PROFILE.width as usize, DISPLAY_WIDTH);
+        assert_eq!(BOARD_PROFILE.height as usize, DISPLAY_HEIGHT);
+        assert_eq!(FRAMEBUFFER_BYTES, DISPLAY_WIDTH * DISPLAY_HEIGHT * 2);
+    }
+
+    #[cfg(feature = "2inch")]
+    #[test]
+    fn two_inch_profile_uses_cst816d_and_i2c0() {
+        let profile = display_2inch::BOARD_PROFILE;
+        assert_eq!(profile.touch_controller, TouchController::Cst816d);
+        assert_eq!(profile.touch.bus, TouchBus::I2c0);
+        assert_eq!(profile.touch.address, 0x15);
+        assert_eq!(profile.lcd.spi, 0);
+        assert_eq!(profile.lcd.sck, 18);
+        assert_eq!(profile.lcd.mosi, 19);
+    }
+
+    #[cfg(feature = "3inch")]
+    #[test]
+    fn three_inch_profile_uses_ft6336u_and_i2c1() {
+        let profile = display_3inch::BOARD_PROFILE;
+        assert_eq!(profile.touch_controller, TouchController::Ft6336u);
+        assert_eq!(profile.touch.bus, TouchBus::I2c1);
+        assert_eq!(profile.touch.address, 0x38);
+        assert_eq!(profile.lcd.spi, 0);
+        assert_eq!(profile.lcd.sck, 18);
+        assert_eq!(profile.lcd.mosi, 19);
+        assert_eq!((profile.width, profile.height), (320, 480));
     }
 }
