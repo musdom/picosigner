@@ -75,6 +75,11 @@ where
     CS: OutputPin,
     RST: OutputPin,
 {
+    /// New constructor for the Waveshare LCD driver.
+    pub fn new(spi: SPI, dc: DC, cs: CS, rst: RST) -> Self {
+        Self::new_profile(spi, dc, cs, rst, crate::BOARD_PROFILE)
+    }
+
     /// Constructs the LCD with an explicit physical panel size.
     ///
     /// The profile dimensions describe the panel's native portrait/landscape

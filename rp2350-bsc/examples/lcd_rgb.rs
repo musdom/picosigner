@@ -58,7 +58,7 @@ fn main() -> ! {
     let rst = pins.gpio20.into_push_pull_output();
     let mut backlight = pins.gpio15.into_push_pull_output();
 
-    let mut display = WaveshareLcd::new_profile(spi, dc, cs, rst, rp2350_bsc::BOARD_PROFILE);
+    let mut display = WaveshareLcd::new(spi, dc, cs, rst);
     display.init(&mut timer, Orientation::Landscape);
     embedded_hal::digital::OutputPin::set_high(&mut backlight).unwrap();
 

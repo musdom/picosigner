@@ -38,13 +38,11 @@ macro_rules! init_display {
             <u32 as $crate::hw::fugit::RateExtU32>::MHz(75u32),
             $crate::hw::embedded_hal::spi::MODE_0,
         );
-        let profile = $crate::hw::board::BOARD_PROFILE;
-        let mut display = $crate::hw::board::WaveshareLcd::new_profile(
+        let mut display = $crate::hw::board::WaveshareLcd::new(
             spi,
             $pins.gpio16.into_push_pull_output(),
             $pins.gpio17.into_push_pull_output(),
             $pins.gpio20.into_push_pull_output(),
-            profile,
         );
         display.init($delay, $orientation);
         display
