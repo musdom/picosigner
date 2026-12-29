@@ -10,6 +10,22 @@ const NORMAL_SCAN_PERIOD: u8 = 0xee;
 const IRQ_CONTROL: u8 = 0xfa;
 const DISABLE_AUTO_SLEEP: u8 = 0xfe;
 
+/// CST816D touch event flag reported in register `0x03` bits `[7:6]`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TouchEvent {
+    Down,
+    Up,
+    Contact,
+    Unknown,
+}
+
+/// A touch sample with both coordinates and the CST816D event flag.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TouchSample {
+    pub point: TouchPoint,
+    pub event: TouchEvent,
+}
+
 /// A touch point in the controller's native portrait coordinate system.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TouchPoint {
@@ -42,8 +58,14 @@ where
         Ok(chip_id)
     }
 
-    /// Returns the current touch point, or `None` when no finger is present.
-    pub fn point(&mut self) -> Result<Option<TouchPoint>, I2C::Error> {
+    /// Enables or disables the CST816D automatic low-power sleep mode.
+    pub fn set_auto_sleep(&mut self, enabled: bool) -> Result<(), I2C::Error> {
+        self.write_register(DISABLE_AUTO_SLEEP, u8::from(!enabled))
+    }
+
+    /// Returns the current touch sample (coordinates and event flag), or `None`
+    /// when no finger is present.
+    pub fn sample(&mut self) -> Result<Option<TouchSample>, I2C::Error> {
         // Finger count followed by X high/low and Y high/low.
         let mut data = [0u8; 5];
         self.i2c.write_read(ADDRESS, &[FINGER_NUM], &mut data)?;
@@ -51,9 +73,23 @@ where
             return Ok(None);
         }
 
+        let event = match data[1] >> 6 {
+            0 => TouchEvent::Down,
+            1 => TouchEvent::Up,
+            2 => TouchEvent::Contact,
+            _ => TouchEvent::Unknown,
+        };
         let x = (u16::from(data[1] & 0x0f) << 8) | u16::from(data[2]);
         let y = (u16::from(data[3] & 0x0f) << 8) | u16::from(data[4]);
-        Ok(Some(TouchPoint { x, y }))
+        Ok(Some(TouchSample {
+            point: TouchPoint { x, y },
+            event,
+        }))
+    }
+
+    /// Returns the current touch point, or `None` when no finger is present.
+    pub fn point(&mut self) -> Result<Option<TouchPoint>, I2C::Error> {
+        Ok(self.sample()?.map(|sample| sample.point))
     }
 
     fn read_register(&mut self, register: u8) -> Result<u8, I2C::Error> {

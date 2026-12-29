@@ -31,11 +31,11 @@ pub mod touch;
 #[cfg(feature = "embedded")]
 pub use display::{Orientation, WaveshareLcd};
 #[cfg(feature = "embedded")]
-pub use ov5640::{CameraExposure, Ov5640, SensorZoom};
+pub use ov5640::{CameraExposure, CameraFormat, Ov5640, SensorZoom};
 #[cfg(feature = "embedded")]
 pub use rp2350::{Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng};
 #[cfg(feature = "embedded")]
-pub use touch::{Cst816d, TouchPoint};
+pub use touch::{Cst816d, TouchEvent, TouchPoint, TouchSample};
 
 pub const DISPLAY_WIDTH: usize = 240;
 pub const DISPLAY_HEIGHT: usize = 320;
