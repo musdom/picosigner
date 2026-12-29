@@ -1,13 +1,13 @@
 [workspace]
 members = [
-    "embedded-ttf",
-    "picosigner",
-    "rp2350-2inch-bsc",
-    "ui",
-    "qr",
-    "wallet",
-    "emulator",
-    "quircs",
+  "embedded-ttf",
+  "picosigner",
+  "rp2350-bsc",
+  "ui",
+  "qr",
+  "wallet",
+  "emulator",
+  "quircs",
 ]
 default-members = ["picosigner"]
 resolver = "2"

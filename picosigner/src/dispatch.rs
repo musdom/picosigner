@@ -15,7 +15,7 @@ use crate::{
     app::{AppError, AppState},
     ui::{supports_swipe_back, HoldAction},
 };
-use rp2350_2inch_bsc::{CryptoEntropy, SettingsStore, WalletStore};
+use rp2350_bsc::{CryptoEntropy, SettingsStore, WalletStore};
 
 /// Something the caller must do after a dispatch, because only the caller
 /// knows how (or whether) it can be done on its platform.
@@ -395,7 +395,7 @@ fn shows_scannable_qr(screen: Screen) -> bool {
 mod tests {
     use super::*;
     use picosigner_wallet::Network;
-    use rp2350_2inch_bsc::{
+    use rp2350_bsc::{
         StoredSeed as BoardSeed, WalletCatalog, WalletId, WalletMetadata, WalletStoreErrorKind,
     };
 
@@ -412,12 +412,12 @@ mod tests {
 
     #[derive(Default)]
     struct Store(Option<BoardSeed>);
-    impl rp2350_2inch_bsc::SettingsStore for Store {
+    impl rp2350_bsc::SettingsStore for Store {
         type SettingsError = ();
-        fn load_settings(&mut self) -> Result<rp2350_2inch_bsc::DeviceSettings, ()> {
+        fn load_settings(&mut self) -> Result<rp2350_bsc::DeviceSettings, ()> {
             Ok(Default::default())
         }
-        fn save_settings(&mut self, _: rp2350_2inch_bsc::DeviceSettings) -> Result<(), ()> {
+        fn save_settings(&mut self, _: rp2350_bsc::DeviceSettings) -> Result<(), ()> {
             Ok(())
         }
     }

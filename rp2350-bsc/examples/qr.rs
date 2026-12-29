@@ -22,7 +22,7 @@ use picosigner::{
 };
 use picosigner_qr::{CameraScanViews, Luma8View, QuircDecoder, CAMERA_QR_PAYLOAD_CAPACITY};
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     framebuffer::{
         frame_mut, luma_slot, send_frame_dma16, send_rows_dma16, stream_band_dma16,
         stream_luma_preview_dma16, CameraLumaDmaTarget, PortraitFrame,

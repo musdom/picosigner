@@ -3,8 +3,8 @@ use picosigner::app::AppState;
 use picosigner::ui::{in_button, Fonts, DESCRIPTOR_BACK_BUTTON};
 use picosigner_qr::BbqrExport;
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
-use rp2350_2inch_bsc::framebuffer::{frame_mut, send_frame_dma16};
-use rp2350_2inch_bsc::{Cst816d, WaveshareLcd};
+use rp2350_bsc::framebuffer::{frame_mut, send_frame_dma16};
+use rp2350_bsc::{Cst816d, WaveshareLcd};
 use rp235x_hal::dma::SingleChannel;
 
 use super::{

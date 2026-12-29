@@ -19,7 +19,7 @@ pub mod hw {
     //! Re-exports used by the `init_display!` macro for macro hygiene.
     pub use embedded_hal;
     pub use fugit;
-    pub use rp2350_2inch_bsc as board;
+    pub use rp2350_bsc as board;
     pub use rp235x_hal as hal;
 }
 

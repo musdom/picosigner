@@ -14,7 +14,7 @@ use picosigner::{
 };
 use picosigner_ui::{Gesture, GestureConfig, Navigator, Screen, TouchTracker, UiEvent};
 use picosigner_wallet::Network;
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     CryptoEntropy, Network as BoardNetwork, SeedStore, StoredSeed, WalletCatalog, WalletId,
     WalletMetadata, WalletStore, WalletStoreErrorKind, MAX_DESCRIPTOR_BYTES, MAX_WALLETS,
 };
@@ -265,19 +265,16 @@ impl SeedStore for FileSeedStore {
     }
 }
 
-impl rp2350_2inch_bsc::SettingsStore for FileSeedStore {
+impl rp2350_bsc::SettingsStore for FileSeedStore {
     type SettingsError = EmulatorError;
-    fn load_settings(&mut self) -> Result<rp2350_2inch_bsc::DeviceSettings, EmulatorError> {
+    fn load_settings(&mut self) -> Result<rp2350_bsc::DeviceSettings, EmulatorError> {
         match fs::read(self.path.with_extension("settings")) {
-            Ok(raw) => Ok(rp2350_2inch_bsc::DeviceSettings::decode(&raw)),
+            Ok(raw) => Ok(rp2350_bsc::DeviceSettings::decode(&raw)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Default::default()),
             Err(error) => Err(error.into()),
         }
     }
-    fn save_settings(
-        &mut self,
-        settings: rp2350_2inch_bsc::DeviceSettings,
-    ) -> Result<(), EmulatorError> {
+    fn save_settings(&mut self, settings: rp2350_bsc::DeviceSettings) -> Result<(), EmulatorError> {
         atomic_write(&self.path.with_extension("settings"), &settings.encode()).map_err(Into::into)
     }
 }
@@ -591,7 +588,7 @@ mod tests {
     #[test]
     fn usb_toggle_is_instant_but_only_persists_and_reboots_on_save() {
         use picosigner::ui::action_at;
-        use rp2350_2inch_bsc::SettingsStore;
+        use rp2350_bsc::SettingsStore;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.bin");
         let mut store = FileSeedStore::new(path.clone());

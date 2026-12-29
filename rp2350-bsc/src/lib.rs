@@ -1,11 +1,13 @@
 #![no_std]
-
 //! Small, mockable interfaces and safety-critical board models.
 //!
 //! Hardware-specific code should adapt the RP2350 peripherals to these types.
 //! In particular, no caller should write the seed directly to flash or use a
 //! raw XIP flash operation without going through [`TransactionalSeedStore`]
 //! and [`FlashCoordinator`].
+
+#[cfg(all(feature = "2inch", feature = "3inch"))]
+compile_error!("select exactly one display profile: enable 2inch or 3inch, not both");
 
 #[cfg(test)]
 extern crate std;
@@ -19,6 +21,9 @@ use rand_core::{CryptoRng, RngCore};
 
 #[cfg(feature = "embedded")]
 pub mod display;
+#[cfg(feature = "3inch")]
+#[path = "3inch/mod.rs"]
+pub mod display_3inch;
 #[cfg(feature = "embedded")]
 pub mod framebuffer;
 #[cfg(any(feature = "embedded", test))]
@@ -37,8 +42,15 @@ pub use rp2350::{Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng};
 #[cfg(feature = "embedded")]
 pub use touch::{Cst816d, TouchEvent, TouchPoint, TouchSample};
 
-pub const DISPLAY_WIDTH: usize = 240;
-pub const DISPLAY_HEIGHT: usize = 320;
+#[cfg(any(feature = "2inch", not(feature = "3inch")))]
+#[path = "2inch/mod.rs"]
+pub mod display_2inch;
+
+// Host/test builds and configurations without an explicit profile use 2-inch.
+#[cfg(not(feature = "3inch"))]
+pub use display_2inch::constants::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
+#[cfg(feature = "3inch")]
+pub use display_3inch::constants::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 pub const FRAMEBUFFER_BYTES: usize = DISPLAY_WIDTH * DISPLAY_HEIGHT * 2;
 pub const CAMERA_GRAY_WIDTH: usize = 120;
 pub const CAMERA_GRAY_HEIGHT: usize = 160;

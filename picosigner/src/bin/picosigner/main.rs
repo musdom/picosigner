@@ -33,7 +33,7 @@ use picosigner_qr::{
 };
 use picosigner_ui::{Gesture, GestureConfig, Navigator, Screen, TouchTracker, UiEvent};
 use picosigner_wallet::Network;
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     framebuffer::{
         frame_mut, luma_slot, send_frame_dma16, send_rows_dma16, stream_band_dma16,
         stream_luma_preview_dma16, CameraLumaDmaTarget, PortraitFrame,

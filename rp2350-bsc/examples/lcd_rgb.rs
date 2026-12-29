@@ -11,7 +11,7 @@ use hal::Clock;
 // Panic handler comes from the `picosigner` library, which renders the
 // panic location and message on the LCD.
 use picosigner as _;
-use rp2350_2inch_bsc::{Orientation, WaveshareLcd};
+use rp2350_bsc::{Orientation, WaveshareLcd};
 use rp235x_hal as hal;
 
 #[link_section = ".start_block"]

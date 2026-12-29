@@ -12,7 +12,7 @@ use hal::{
 // Panic handler comes from the `picosigner` library, which renders the
 // panic location and message on the LCD.
 use picosigner as _;
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     display::{Orientation, WaveshareLcd},
     ov5640::Ov5640,
     ResourceArena, FRAMEBUFFER_BYTES,
