@@ -204,24 +204,6 @@ fn main() -> ! {
     // Channel 1 drives the LCD over 16-bit SPI0 DMA.
     let mut lcd_dma = Some(dma.ch1);
 
-    let display_frame = unsafe { frame_mut() };
-    display_frame.fill(0);
-    {
-        let mut target = PortraitFrame(display_frame);
-        picosigner::ui::draw_wordmark(&mut target, &fonts, text_point(24, 136));
-        Text::new(
-            "Loading wallet",
-            text_point(24, 160),
-            fonts.regular(palette::TEXT_MUTED),
-        )
-        .draw(&mut target)
-        .unwrap();
-    }
-    send_frame_dma16(&mut display, &mut lcd_dma, || {});
-
-    // Turn backlight on after initializing display to hide artifacts
-    backlight.set_duty_cycle(BACKLIGHT_DUTY[0]).unwrap();
-
     let mut entropy = Rp2350Trng::new(pac.TRNG, &mut pac.RESETS);
     let flash = TransactionalSeedStore::new(Rp2350NorFlash::new());
     let mut store = CoordinatedSeedStore::new(flash, Rp2350FlashCoordinator::new());
@@ -248,6 +230,7 @@ fn main() -> ! {
             .unwrap();
         }
         send_frame_dma16(&mut display, &mut lcd_dma, || {});
+        backlight.set_duty_cycle(BACKLIGHT_DUTY[0]).unwrap();
         loop {
             timer.delay_ms(1_000);
         }
@@ -370,6 +353,9 @@ fn main() -> ! {
         #[cfg(not(feature = "debug"))]
         usb_dev.poll();
     });
+    // Turn backlight on after the first real screen is rendered to hide panel artifacts.
+    backlight.set_duty_cycle(BACKLIGHT_DUTY[0]).unwrap();
+
     let mut tracker = TouchTracker::new(GestureConfig::default());
     let mut was_touched = false;
     let mut release_misses = 0u8;

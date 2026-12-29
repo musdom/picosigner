@@ -12,7 +12,7 @@ target = "thumbv8m.main-none-eabihf"
 # Upstream libsecp256k1's normal optimized build uses -O2.
 CFLAGS_thumbv8m_main_none_eabihf = "-O2"
 
-[target.thumbv8m.main-none-eabihf]
+[target."thumbv8m.main-none-eabihf"]
 rustflags = [
     "-C", "link-arg=--nmagic",
     "-C", "link-arg=-Tlink.x",
