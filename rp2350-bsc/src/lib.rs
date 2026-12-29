@@ -42,8 +42,12 @@ pub use display::{Orientation, WaveshareLcd};
 pub use ov5640::{CameraExposure, CameraFormat, Ov5640, SensorZoom};
 #[cfg(feature = "embedded")]
 pub use rp2350::{Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng};
+#[cfg(all(feature = "embedded", feature = "2inch"))]
+pub use touch::Cst816d;
+#[cfg(all(feature = "embedded", feature = "3inch"))]
+pub use touch::Ft6336u;
 #[cfg(feature = "embedded")]
-pub use touch::{Cst816d, TouchEvent, TouchPoint, TouchSample};
+pub use touch::{TouchEvent, TouchPoint, TouchSample};
 
 #[cfg(not(feature = "3inch"))]
 pub use display_2inch::BOARD_PROFILE;

@@ -4,7 +4,7 @@ use picosigner::ui::{in_button, Fonts, DESCRIPTOR_BACK_BUTTON};
 use picosigner_qr::BbqrExport;
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
 use rp2350_bsc::framebuffer::{frame_mut, send_frame_dma16};
-use rp2350_bsc::{Cst816d, WaveshareLcd};
+use rp2350_bsc::WaveshareLcd;
 use rp235x_hal::dma::SingleChannel;
 
 use super::{
@@ -13,12 +13,12 @@ use super::{
 };
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_signed_export<CH, SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
+pub fn run_signed_export<CH, SPI, DC, CS, RST, Touch, PWM, DELAY>(
     app: &AppState,
     fonts: &Fonts,
     display: &mut WaveshareLcd<SPI, DC, CS, RST>,
     lcd_dma: &mut Option<CH>,
-    touch: &mut Cst816d<TouchI2c>,
+    touch: &mut Touch,
     backlight: &mut PWM,
     timer: &mut DELAY,
     backlight_level: &mut usize,
@@ -29,7 +29,7 @@ pub fn run_signed_export<CH, SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
     DC: embedded_hal::digital::OutputPin,
     CS: embedded_hal::digital::OutputPin,
     RST: embedded_hal::digital::OutputPin,
-    TouchI2c: I2c,
+    Touch: super::TouchPoller,
     PWM: SetDutyCycle,
     DELAY: DelayNs,
 {
@@ -103,8 +103,8 @@ pub fn run_signed_export<CH, SPI, DC, CS, RST, TouchI2c, PWM, DELAY>(
     }
 }
 
-fn handle_touch<I2C, PWM>(
-    touch: &mut Cst816d<I2C>,
+fn handle_touch<Touch, PWM>(
+    touch: &mut Touch,
     backlight: &mut PWM,
     backlight_level: &mut usize,
     touch_active: &mut bool,
@@ -112,11 +112,11 @@ fn handle_touch<I2C, PWM>(
     tracker: &mut TouchTracker,
     exit: &mut bool,
 ) where
-    I2C: embedded_hal::i2c::I2c,
+    Touch: super::TouchPoller,
     PWM: SetDutyCycle,
 {
-    match touch.point() {
-        Ok(None) if *touch_active => {
+    match touch.poll_point() {
+        Some(_) if *touch_active => {
             *touch_active = false;
             let Some(event) = tracker.event(UiEvent::TouchUp {
                 x: last_touch.0,
@@ -136,8 +136,8 @@ fn handle_touch<I2C, PWM>(
                 _ => {}
             }
         }
-        Ok(None) => {}
-        Ok(Some(point)) if !*touch_active => {
+        None => {}
+        Some(point) if !*touch_active => {
             *touch_active = true;
             *last_touch = (point.x, point.y);
             let _ = tracker.event(UiEvent::TouchDown {
@@ -145,7 +145,6 @@ fn handle_touch<I2C, PWM>(
                 y: point.y,
             });
         }
-        Ok(Some(point)) => *last_touch = (point.x, point.y),
-        _ => {}
+        Some(point) => *last_touch = (point.x, point.y),
     }
 }

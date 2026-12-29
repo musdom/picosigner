@@ -2,12 +2,19 @@
 
 use embedded_hal::i2c::I2c;
 
+#[cfg(feature = "2inch")]
 const ADDRESS: u8 = 0x15;
+#[cfg(feature = "2inch")]
 const FINGER_NUM: u8 = 0x02;
+#[cfg(feature = "2inch")]
 const CHIP_ID: u8 = 0xa7;
+#[cfg(feature = "2inch")]
 const IRQ_PULSE_WIDTH: u8 = 0xed;
+#[cfg(feature = "2inch")]
 const NORMAL_SCAN_PERIOD: u8 = 0xee;
+#[cfg(feature = "2inch")]
 const IRQ_CONTROL: u8 = 0xfa;
+#[cfg(feature = "2inch")]
 const DISABLE_AUTO_SLEEP: u8 = 0xfe;
 
 /// CST816D touch event flag reported in register `0x03` bits `[7:6]`.
@@ -33,10 +40,12 @@ pub struct TouchPoint {
     pub y: u16,
 }
 
+#[cfg(feature = "2inch")]
 pub struct Cst816d<I2C> {
     i2c: I2C,
 }
 
+#[cfg(feature = "2inch")]
 impl<I2C> Cst816d<I2C>
 where
     I2C: I2c,
@@ -101,5 +110,58 @@ where
 
     fn write_register(&mut self, register: u8, value: u8) -> Result<(), I2C::Error> {
         self.i2c.write(ADDRESS, &[register, value])
+    }
+}
+
+/// FT6336U touch controller support for the 3.5-inch board.
+#[cfg(feature = "3inch")]
+pub struct Ft6336u<I2C> {
+    i2c: I2C,
+    address: u8,
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C> Ft6336u<I2C>
+where
+    I2C: I2c,
+{
+    pub fn new(i2c: I2C) -> Self {
+        Self::new_at(i2c, 0x38)
+    }
+
+    pub fn new_at(i2c: I2C, address: u8) -> Self {
+        Self { i2c, address }
+    }
+
+    /// Reads the FT6336U chip ID. The 3.5-inch demo expects 0x64.
+    pub fn init(&mut self) -> Result<u8, I2C::Error> {
+        self.read_register(0xa3)
+    }
+
+    pub fn sample(&mut self) -> Result<Option<TouchSample>, I2C::Error> {
+        let mut status = [0u8; 1];
+        self.i2c.write_read(self.address, &[0x02], &mut status)?;
+        if status[0] & 0x0f == 0 {
+            return Ok(None);
+        }
+
+        let mut data = [0u8; 6];
+        self.i2c.write_read(self.address, &[0x03], &mut data)?;
+        let x = ((u16::from(data[0] & 0x0f) << 8) | u16::from(data[1])) & 0x0fff;
+        let y = ((u16::from(data[2] & 0x0f) << 8) | u16::from(data[3])) & 0x0fff;
+        Ok(Some(TouchSample {
+            point: TouchPoint { x, y },
+            event: TouchEvent::Contact,
+        }))
+    }
+
+    pub fn point(&mut self) -> Result<Option<TouchPoint>, I2C::Error> {
+        Ok(self.sample()?.map(|sample| sample.point))
+    }
+
+    fn read_register(&mut self, register: u8) -> Result<u8, I2C::Error> {
+        let mut value = [0u8; 1];
+        self.i2c.write_read(self.address, &[register], &mut value)?;
+        Ok(value[0])
     }
 }
