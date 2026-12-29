@@ -2,7 +2,7 @@
 name = "picosigner-qr"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [features]
 default = ["embedded"]
@@ -10,7 +10,7 @@ embedded = ["dep:quircs"]
 host = []
 
 [dependencies]
-heapless = { version = "0.8.0", default-features = false }
+heapless = { version = "0.9.4", default-features = false }
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
 quircs = { package = "quircs-nostd", path = "../quircs", optional = true }

@@ -2,7 +2,7 @@
 name = "picosigner-board"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [features]
 default = ["embedded"]
@@ -31,12 +31,12 @@ picosigner = { path = "../picosigner", default-features = false, features = ["em
 embedded-graphics = "0.8.1"
 embedded-hal = "1.0.0"
 fugit = "0.3.7"
-heapless = "0.8.0"
+heapless = "0.9.4"
 picosigner-qr = { path = "../picosigner-qr", default-features = false, features = ["embedded"] }
 picosigner-ui = { path = "../picosigner-ui", default-features = false, features = ["embedded"] }
 pio = "0.3.0"
 rp235x-hal = { version = "0.4.0", features = ["binary-info", "critical-section-impl", "rt"] }
-usb-device = "0.3.2"
+usb-device = "0.3.3"
 usbd-serial = "0.2.2"
 
 [[example]]
