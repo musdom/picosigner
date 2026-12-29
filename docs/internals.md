@@ -60,6 +60,28 @@ are intermediate Cargo artifacts and can be only 7 KiB.
 The `picosigner` binary initializes the clocks, LCD SPI pins, reset, and
 backlight, then draws a visible boot screen without allocating a framebuffer.
 
+### RP2350 overclock experiment
+
+The firmware runs at the rated 150 MHz. The `overclock` branch tested 300 MHz
+by changing the system PLL, using the original 12 MHz crystal and the default
+1.10 V core voltage.
+
+- The test board reported a Puya flash JEDEC ID of `85 20 18`. At 300 MHz,
+  fast single-SPI reads (`0x0b`) passed a three-second uncached read test
+  with QMI `CLKDIV=8` (37.5 MHz SCK) and `RXDELAY=3`.
+- The blank screen persisted with the LCD SPI clock held at 75 MHz. Two
+  traces recorded precise bus faults at different instructions while drawing
+  the startup wordmark, before the first LCD transfer or display DMA. One
+  fault accessed the unmapped address `0x24071eec`.
+- A 750 ms test at each clock rate ran entirely from SRAM, bypassing external
+  flash. At 300 MHz it reported 12,124 memory, 5 pointer, and 16,544
+  floating-point mismatches. At 150, 240, and 288 MHz it reported zero
+  mismatches. The short runs leave full-firmware stability at 240 and 288 MHz
+  unverified.
+
+The SRAM-only failure establishes that 300 MHz at the default voltage is
+unreliable on this board even with external flash out of the test.
+
 ## Desktop emulator
 
 The `picosigner-emulator` crate runs the real wallet state machine, renderer,
