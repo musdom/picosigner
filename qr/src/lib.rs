@@ -743,6 +743,32 @@ pub struct QuircTiming {
 pub struct QuircDecoder<const W: usize, const H: usize, const P: usize> {
     decoder: quircs::Quirc,
     payload: heapless::Vec<u8, P>,
+    prefer_flipped: bool,
+}
+
+#[cfg(any(feature = "embedded", test))]
+fn decode_with_orientation(code: &mut quircs::Code, prefer_flipped: &mut bool) -> Option<Vec<u8>> {
+    if *prefer_flipped {
+        code.flip();
+        if let Ok(data) = code.decode() {
+            return Some(data.payload);
+        }
+        code.flip();
+        if let Ok(data) = code.decode() {
+            *prefer_flipped = false;
+            return Some(data.payload);
+        }
+        None
+    } else if let Ok(data) = code.decode() {
+        Some(data.payload)
+    } else {
+        code.flip();
+        if let Ok(data) = code.decode() {
+            *prefer_flipped = true;
+            return Some(data.payload);
+        }
+        None
+    }
 }
 
 #[cfg(any(feature = "embedded", test))]
@@ -753,6 +779,7 @@ impl<const W: usize, const H: usize, const P: usize> QuircDecoder<W, H, P> {
         Self {
             decoder,
             payload: heapless::Vec::new(),
+            prefer_flipped: false,
         }
     }
 
@@ -771,30 +798,100 @@ impl<const W: usize, const H: usize, const P: usize> QuircDecoder<W, H, P> {
             return Err(QuircError::InvalidDimensions);
         }
 
-        self.decode_luma_with_timing(|index| grayscale[index], clock_micros)
+        self.decode_rows_with_timing(
+            W,
+            H,
+            |y, row| {
+                let src = &grayscale[y * W..(y + 1) * W];
+                for (dst, &px) in row.iter_mut().zip(src.iter()) {
+                    *dst = u16::from(px);
+                }
+            },
+            clock_micros,
+        )
     }
 
     /// Decode a stable luminance source without an intermediate grayscale copy.
-    /// The source is sampled twice per pixel; it must not change between reads.
+    /// Samples each pixel once into `quircs`'s pixel workspace and runs
+    /// `jiggle_perspective` lazily only when initial decoding fails.
     pub fn decode_luma_with_timing(
         &mut self,
-        luma: impl FnMut(usize) -> u8,
+        mut luma: impl FnMut(usize) -> u8,
+        clock_micros: impl FnMut() -> u32,
+    ) -> Result<(Option<QrPayload<'_>>, QuircTiming), QuircError> {
+        self.decode_rows_with_timing(
+            W,
+            H,
+            |y, row| {
+                let base = y * W;
+                for (x, dst) in row.iter_mut().enumerate() {
+                    *dst = u16::from(luma(base + x));
+                }
+            },
+            clock_micros,
+        )
+    }
+
+    /// Decode a direct RGB565 view using its exact active dimensions (no
+    /// synthetic white padding) and row-strided sampling.
+    pub fn decode_rgb565_view_with_timing(
+        &mut self,
+        view: &Rgb565View<'_, W, H>,
+        clock_micros: impl FnMut() -> u32,
+    ) -> Result<(Option<QrPayload<'_>>, QuircTiming), QuircError> {
+        let (vw, vh) = view.active_size();
+        self.decode_rows_with_timing(vw, vh, |y, row| view.fill_row(y, row), clock_micros)
+    }
+
+    /// Decode a direct 8-bit luminance view using its exact active dimensions
+    /// and row-strided sampling.
+    pub fn decode_luma8_view_with_timing(
+        &mut self,
+        view: &Luma8View<'_, W, H>,
+        clock_micros: impl FnMut() -> u32,
+    ) -> Result<(Option<QrPayload<'_>>, QuircTiming), QuircError> {
+        let (vw, vh) = view.active_size();
+        self.decode_rows_with_timing(vw, vh, |y, row| view.fill_row(y, row), clock_micros)
+    }
+
+    /// Decode from a single-pass row sampler up to `W * H` pixels without
+    /// reallocating the decoder's pixel workspace.
+    pub fn decode_rows_with_timing(
+        &mut self,
+        width: usize,
+        height: usize,
+        fill_row: impl FnMut(usize, &mut [u16]),
         mut clock_micros: impl FnMut() -> u32,
     ) -> Result<(Option<QrPayload<'_>>, QuircTiming), QuircError> {
+        let max_pixels = W.checked_mul(H).unwrap_or(0);
+        let pixels = width.checked_mul(height).unwrap_or(usize::MAX);
+        if width == 0 || height == 0 || pixels > max_pixels {
+            return Err(QuircError::InvalidDimensions);
+        }
+
         let identify_started = clock_micros();
-        let codes = self.decoder.identify_with_luma(W, H, luma);
+        let grid_count = self.decoder.identify_rows_lazy(width, height, fill_row);
         let identify_us = clock_micros().wrapping_sub(identify_started);
 
         let decode_started = clock_micros();
         let mut decoded = None;
-        for mut code in codes.flatten() {
-            let result = code.decode().or_else(|_| {
-                code.flip();
-                code.decode()
-            });
-            if let Ok(data) = result {
-                decoded = Some(data.payload);
-                break;
+        for index in 0..grid_count {
+            if let Ok(mut code) = self.decoder.extract_grid(index) {
+                if let Some(payload) = decode_with_orientation(&mut code, &mut self.prefer_flipped)
+                {
+                    decoded = Some(payload);
+                    break;
+                }
+            }
+            // Fall back to perspective hill-climbing only when the initial
+            // capstone/alignment transform failed ECC.
+            self.decoder.jiggle_grid(index);
+            if let Ok(mut code) = self.decoder.extract_grid(index) {
+                if let Some(payload) = decode_with_orientation(&mut code, &mut self.prefer_flipped)
+                {
+                    decoded = Some(payload);
+                    break;
+                }
             }
         }
         let decode_us = clock_micros().wrapping_sub(decode_started);
@@ -848,9 +945,14 @@ pub trait QrRenderer {
 #[derive(Default)]
 pub struct CameraScanViews {
     centered: bool,
+    sticky_misses: u8,
 }
 
 impl CameraScanViews {
+    /// Number of consecutive missed frames to stay on the active view during an
+    /// ongoing multipart scan before probing the alternate view.
+    const STICKY_MISS_LIMIT: u8 = 4;
+
     /// `scan` extracts and decodes a view using the same reusable buffers and
     /// returns true on success. The camera frame must remain unchanged until
     /// this returns. Stop on success so one camera frame contributes at most
@@ -859,9 +961,40 @@ impl CameraScanViews {
         for centered in [self.centered, !self.centered] {
             if scan(centered) {
                 self.centered = centered;
+                self.sticky_misses = 0;
                 break;
             }
         }
+    }
+
+    /// Scans at most one view per camera frame to halve CPU cost on empty or
+    /// transition frames.
+    ///
+    /// When `session_active` is false, alternates views across frames until a
+    /// symbol decodes. Once a multipart session is active, stays locked onto
+    /// the successful view for several missed frames (such as animation
+    /// transitions) before probing the alternate view.
+    pub fn scan_single(
+        &mut self,
+        session_active: bool,
+        mut scan: impl FnMut(bool) -> bool,
+    ) -> bool {
+        let centered = self.centered;
+        if scan(centered) {
+            self.sticky_misses = 0;
+            return true;
+        }
+        if session_active {
+            self.sticky_misses = self.sticky_misses.saturating_add(1);
+            if self.sticky_misses >= Self::STICKY_MISS_LIMIT {
+                self.centered = !self.centered;
+                self.sticky_misses = 0;
+            }
+        } else {
+            self.centered = !self.centered;
+            self.sticky_misses = 0;
+        }
+        false
     }
 }
 
@@ -918,6 +1051,31 @@ impl<'a, const W: usize, const H: usize> Rgb565View<'a, W, H> {
         })
     }
 
+    /// Unpadded active dimensions `(width, height)` for row-strided decoding.
+    /// Decoding at this exact size avoids polluting Otsu thresholding with
+    /// synthetic white padding columns.
+    pub const fn active_size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// Fill one unpadded row (`0..self.size.1`) of 8-bit green luminance into
+    /// `dst` (`dst.len() == self.size.0`) with zero divisions or padding checks.
+    pub fn fill_row(&self, y: usize, dst: &mut [u16]) {
+        let sy = self.origin.1 + y * self.step;
+        let row = &self.pixels[sy * self.stride + self.origin.0..];
+        if self.step == 1 {
+            for (out, &px) in dst.iter_mut().zip(row.iter()) {
+                *out = u16::from(green_luma(px));
+            }
+        } else {
+            let mut sx = 0;
+            for out in dst.iter_mut() {
+                *out = u16::from(green_luma(row[sx]));
+                sx += self.step;
+            }
+        }
+    }
+
     /// Luminance for a decoder pixel in row-major order.
     pub fn luma(&self, index: usize) -> u8 {
         let (x, y) = (index % W, index / W);
@@ -932,6 +1090,107 @@ impl<'a, const W: usize, const H: usize> Rgb565View<'a, W, H> {
         let sy = self.origin.1 + (y - self.padding.1) * self.step;
         green_luma(self.pixels[sy * self.stride + sx])
     }
+}
+
+/// A stable 8-bit luminance (`Y`) frame sampled directly by the QR decoder.
+///
+/// Used by the YUV422 Y-only double-buffered camera pipeline: centered mode
+/// reads a native `W x H` center crop, while wide mode reads an integer
+/// downsampled view with exact unpadded dimensions (e.g. `120 x 160`).
+pub struct Luma8View<'a, const W: usize, const H: usize> {
+    pixels: &'a [u8],
+    stride: usize,
+    origin: (usize, usize),
+    size: (usize, usize),
+    step: usize,
+}
+
+impl<'a, const W: usize, const H: usize> Luma8View<'a, W, H> {
+    pub fn new(
+        pixels: &'a [u8],
+        width: usize,
+        height: usize,
+        centered: bool,
+    ) -> Result<Self, TransportError> {
+        if W == 0
+            || H == 0
+            || width < W
+            || height < H
+            || width
+                .checked_mul(height)
+                .is_none_or(|len| pixels.len() < len)
+        {
+            return Err(TransportError::InvalidDimensions);
+        }
+        let step = if centered {
+            1
+        } else {
+            width.div_ceil(W).max(height.div_ceil(H))
+        };
+        let size = if centered {
+            (W, H)
+        } else {
+            (width / step, height / step)
+        };
+        Ok(Self {
+            pixels,
+            stride: width,
+            origin: if centered {
+                ((width - W) / 2, (height - H) / 2)
+            } else {
+                (0, 0)
+            },
+            size,
+            step,
+        })
+    }
+
+    pub const fn active_size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// Fill one unpadded row (`0..self.size.1`) into `dst` (`dst.len() == self.size.0`).
+    pub fn fill_row(&self, y: usize, dst: &mut [u16]) {
+        let sy = self.origin.1 + y * self.step;
+        let row = &self.pixels[sy * self.stride + self.origin.0..];
+        if self.step == 1 {
+            for (out, &px) in dst.iter_mut().zip(row.iter()) {
+                *out = u16::from(px);
+            }
+        } else {
+            let mut sx = 0;
+            for out in dst.iter_mut() {
+                *out = u16::from(row[sx]);
+                sx += self.step;
+            }
+        }
+    }
+}
+
+/// Downsamples an 8-bit luminance camera frame by 2x into `dst` (`(width/2) x (height/2)`).
+pub fn downsample_luma8(
+    src: &[u8],
+    width: usize,
+    height: usize,
+    dst: &mut [u8],
+) -> Result<(), TransportError> {
+    let out_w = width / 2;
+    let out_h = height / 2;
+    if width < 2
+        || height < 2
+        || width.checked_mul(height).is_none_or(|n| src.len() < n)
+        || dst.len() < out_w * out_h
+    {
+        return Err(TransportError::InvalidDimensions);
+    }
+    for y in 0..out_h {
+        let src_row = &src[y * 2 * width..];
+        let dst_row = &mut dst[y * out_w..(y + 1) * out_w];
+        for (x, out) in dst_row.iter_mut().enumerate() {
+            *out = src_row[x * 2];
+        }
+    }
+    Ok(())
 }
 
 /// A camera-sized RGB565 to grayscale conversion without an intermediate image.
@@ -1500,6 +1759,18 @@ pub struct UrPsbtCollector {
     psbt: Option<Vec<u8>>,
     accepted_count: usize,
     parts: usize,
+    /// `(len, fnv64)` of the last valid frame processed, to skip heap
+    /// allocation and CBOR/bytewords parsing on consecutive identical frames.
+    last_frame_sig: Option<(usize, u64)>,
+}
+
+fn payload_sig(bytes: &[u8]) -> (usize, u64) {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (bytes.len(), hash)
 }
 
 impl UrPsbtCollector {
@@ -1509,10 +1780,15 @@ impl UrPsbtCollector {
             psbt: None,
             accepted_count: 0,
             parts: 0,
+            last_frame_sig: None,
         }
     }
 
     pub fn push(&mut self, input: &[u8]) -> Result<bool, TransportError> {
+        let sig = payload_sig(input);
+        if self.last_frame_sig == Some(sig) {
+            return Ok(self.psbt.is_some() || self.decoder.complete());
+        }
         let text = core::str::from_utf8(input).map_err(|_| TransportError::InvalidPart)?;
         let normalized = text.to_ascii_lowercase();
         if !normalized.starts_with("ur:crypto-psbt/") {
@@ -1566,6 +1842,7 @@ impl UrPsbtCollector {
                 }
             }
         }
+        self.last_frame_sig = Some(sig);
         Ok(self.psbt.is_some() || self.decoder.complete())
     }
 
@@ -2156,6 +2433,83 @@ mod tests {
             true
         });
         assert_eq!(attempts, [false]);
+    }
+
+    #[test]
+    fn single_view_scan_alternates_when_idle_and_sticks_during_session() {
+        let mut views = CameraScanViews::default();
+        // Idle misses alternate views (1 attempt per frame).
+        let mut seen = vec![];
+        for _ in 0..4 {
+            assert!(!views.scan_single(false, |c| {
+                seen.push(c);
+                false
+            }));
+        }
+        assert_eq!(seen, [false, true, false, true]);
+
+        // Succeeding on center locks onto center during an active session.
+        assert!(views.scan_single(false, |c| c == false));
+        assert!(views.scan_single(true, |c| {
+            assert!(!c);
+            true
+        }));
+        // Up to 3 consecutive misses stay on the locked view; the 4th flips it.
+        seen.clear();
+        for _ in 0..5 {
+            assert!(!views.scan_single(true, |c| {
+                seen.push(c);
+                false
+            }));
+        }
+        assert_eq!(seen, [false, false, false, false, true]);
+    }
+
+    #[test]
+    fn luma8_and_rgb565_row_views_decode_unpadded_wide_and_mirrored_frames() {
+        let payload = b"B$2P0100JBSWY3DPEHPK3PXP";
+        let qr = qrcode::QrCode::with_error_correction_level(payload, qrcode::EcLevel::L).unwrap();
+        let side = qr.width();
+        let scale = 6; // 6 * 25 = 150px wide -> fits in 240x320 wide (120x160 @ 3px/mod)
+        let (left, top) = ((240 - side * scale) / 2, (320 - side * scale) / 2);
+        let mut luma = vec![240u8; 240 * 320];
+        let mut rgb = vec![0xffffu16; 240 * 320];
+        for y in 0..side {
+            for x in 0..side {
+                if qr[(x, y)] == qrcode::Color::Dark {
+                    // Mirror horizontally to exercise prefer_flipped orientation caching.
+                    let mx = side - 1 - x;
+                    for dy in 0..scale {
+                        for dx in 0..scale {
+                            let idx = (top + y * scale + dy) * 240 + left + mx * scale + dx;
+                            luma[idx] = 16;
+                            rgb[idx] = 0;
+                        }
+                    }
+                }
+            }
+        }
+
+        let wide_luma = Luma8View::<160, 160>::new(&luma, 240, 320, false).unwrap();
+        assert_eq!(wide_luma.active_size(), (120, 160));
+        let mut decoder = QuircDecoder::<160, 160, CAMERA_QR_PAYLOAD_CAPACITY>::new();
+        let (decoded, _) = decoder
+            .decode_luma8_view_with_timing(&wide_luma, || 0)
+            .unwrap();
+        assert_eq!(decoded.unwrap().0, payload);
+        assert!(decoder.prefer_flipped);
+        // Second decode succeeds using the cached flipped orientation directly.
+        let wide_rgb = Rgb565View::<160, 160>::new(&rgb, 240, 320, false).unwrap();
+        assert_eq!(wide_rgb.active_size(), (120, 160));
+        let (decoded2, _) = decoder
+            .decode_rgb565_view_with_timing(&wide_rgb, || 0)
+            .unwrap();
+        assert_eq!(decoded2.unwrap().0, payload);
+
+        // Downsample helper for camera entropy.
+        let mut small = vec![0u8; 120 * 160];
+        downsample_luma8(&luma, 240, 320, &mut small).unwrap();
+        assert_eq!(small[0], luma[0]);
     }
 
     #[test]

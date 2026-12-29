@@ -1,6 +1,6 @@
 #![allow(clippy::many_single_char_names)]
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::convert::TryFrom;
 
 use crate::error::ExtractError;
@@ -92,13 +92,23 @@ fn perspective_setup(c: &mut [f32; 8], rect: &[Point; 4], w: f32, h: f32) {
     c[7] = (-x2 * y3 + x1 * y3 + x3 * y2 + x0 * (y1 - y2) - x3 * y1 + (x2 - x1) * y0) / hden;
 }
 
-fn perspective_map(c: &[f32; 8], u: f32, v: f32, ret: &mut Point) {
-    let den = c[6] * u + c[7] * v + 1.0f32;
-    let x = (c[0] * u + c[1] * v + c[2]) / den;
-    let y = (c[3] * u + c[4] * v + c[5]) / den;
+#[inline]
+fn fast_round(x: f32) -> i32 {
+    if x >= 0.0 {
+        (x + 0.5) as i32
+    } else {
+        (x - 0.5) as i32
+    }
+}
 
-    ret.x = libm::roundf(x) as i32;
-    ret.y = libm::roundf(y) as i32;
+#[inline]
+fn perspective_map(c: &[f32; 8], u: f32, v: f32, ret: &mut Point) {
+    let inv_den = 1.0f32 / (c[6] * u + c[7] * v + 1.0f32);
+    let x = (c[0] * u + c[1] * v + c[2]) * inv_den;
+    let y = (c[3] * u + c[4] * v + c[5]) * inv_den;
+
+    ret.x = fast_round(x);
+    ret.y = fast_round(y);
 }
 
 fn perspective_unmap(c: &[f32; 8], in_0: &Point, u: &mut f32, v: &mut f32) {
@@ -149,6 +159,7 @@ impl<'a> From<&'a mut Quirc> for ImageMut<'a> {
 #[allow(clippy::too_many_arguments)]
 fn flood_fill_seed<F>(
     image: &mut ImageMut<'_>,
+    flood_from: &mut Vec<(u16, u16)>,
     starting_x: i32,
     starting_y: usize,
     from: Pixel,
@@ -158,11 +169,14 @@ fn flood_fill_seed<F>(
 ) where
     F: Fn(&mut UserData<'_>, usize, i32, i32),
 {
-    let mut flood_from = vec![(starting_x as usize, starting_y)];
+    assert!(image.width <= u16::MAX as usize && image.height <= u16::MAX as usize);
+    flood_from.clear();
+    flood_from.push((starting_x as u16, starting_y as u16));
 
     while let Some((x, y)) = flood_from.pop() {
-        let mut left = x;
-        let mut right = x;
+        let mut left = x as usize;
+        let mut right = x as usize;
+        let y = y as usize;
         let width = image.width;
 
         let row = &mut image.pixels[y * width..(y + 1) * width];
@@ -190,13 +204,14 @@ fn flood_fill_seed<F>(
             // Two side-by-side pixels do not need two flood fills seeded, since the first flood file will scan to the right and cover the second one.
             // Keeping track of whether the previous pixel matched lets those unnecessary side-by-side flood fills to be skipped.
             let mut prev_matched = false;
+            let prev_y = (y - 1) as u16;
             for i in left..=right {
                 // Safety: pixels is in range, as verified by the assert at the beginning.
                 // Unfortunately this is required, as the compiler will add bounds checks that are quite measurable.
                 let val = unsafe { *image.pixels.get_unchecked(offset + i) };
                 if val == from {
                     if !prev_matched {
-                        flood_from.push((i, y - 1));
+                        flood_from.push((i as u16, prev_y));
                         prev_matched = true;
                     }
                 } else {
@@ -209,13 +224,14 @@ fn flood_fill_seed<F>(
             // Not the last row, so fill the next row
             let offset = (y + 1) * width;
             let mut prev_matched = false;
+            let next_y = (y + 1) as u16;
             for i in left..=right {
                 // Safety: pixels is in range, as verified by the assert at the beginning.
                 // Unfortunately this is required, as the compiler will add bounds checks that are quite measurable.
                 let val = unsafe { *image.pixels.get_unchecked(offset + i) };
                 if val == from {
                     if !prev_matched {
-                        flood_from.push((i, y + 1));
+                        flood_from.push((i as u16, next_y));
                         prev_matched = true;
                     }
                 } else {
@@ -228,21 +244,13 @@ fn flood_fill_seed<F>(
 
 // --- Adaptive thresholding
 
-fn otsu(q: &Quirc, mut luma: impl FnMut(usize) -> u8) -> u8 {
-    let num_pixels = q.w * q.h;
-
-    // Calculate histogram
-    let mut histogram: [u32; 256] = [0; 256];
-
-    for index in 0..num_pixels {
-        let value = luma(index) as usize;
-        histogram[value] = histogram[value].wrapping_add(1);
-    }
-
+fn otsu_from_histogram(histogram: &[u32; 256], num_pixels: usize) -> u8 {
     // Calculate weighted sum of histogram values
     let mut sum: u32 = 0;
-    for (i, val) in histogram.iter().enumerate() {
-        sum = sum.wrapping_add((i as u32).wrapping_mul(*val));
+    for (i, &val) in histogram.iter().enumerate() {
+        if val != 0 {
+            sum = sum.wrapping_add((i as u32).wrapping_mul(val));
+        }
     }
 
     // Compute threshold
@@ -250,25 +258,30 @@ fn otsu(q: &Quirc, mut luma: impl FnMut(usize) -> u8) -> u8 {
     let mut q1: i32 = 0;
     let mut max = 0_f32;
     let mut threshold = 0_u8;
-    for (i, val) in histogram.iter().enumerate() {
+    let total = num_pixels as i32;
+    let sum_f = sum as f32;
+    for (i, &val) in histogram.iter().enumerate() {
         // Weighted background
-        q1 = (q1 as u32).wrapping_add(*val) as i32;
+        q1 = (q1 as u32).wrapping_add(val) as i32;
         if q1 == 0 {
             continue;
         }
         // Weighted foreground
-        let q2 = num_pixels as i32 - q1;
+        let q2 = total - q1;
         if q2 == 0 {
             break;
         }
-        sum_b = (sum_b as u32).wrapping_add((i as u32).wrapping_mul(*val)) as i32;
-        let m1 = sum_b as f32 / q1 as f32;
-        let m2 = (sum as f32 - sum_b as f32) / q2 as f32;
+        sum_b = (sum_b as u32).wrapping_add((i as u32).wrapping_mul(val)) as i32;
+        let q1_f = q1 as f32;
+        let q2_f = q2 as f32;
+        let sum_b_f = sum_b as f32;
+        let m1 = sum_b_f / q1_f;
+        let m2 = (sum_f - sum_b_f) / q2_f;
         let m1m2 = m1 - m2;
-        let variance = m1m2 * m1m2 * q1 as f32 * q2 as f32;
+        let variance = m1m2 * m1m2 * q1_f * q2_f;
         if variance >= max {
             threshold = i as u8;
-            max = variance
+            max = variance;
         }
     }
 
@@ -283,7 +296,13 @@ fn area_count(user_data: &mut UserData<'_>, _y: usize, left: i32, right: i32) {
     }
 }
 
-fn region_code(image: &mut ImageMut<'_>, regions: &mut Vec<Region>, x: i32, y: usize) -> i32 {
+fn region_code(
+    image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
+    regions: &mut Vec<Region>,
+    x: i32,
+    y: usize,
+) -> i32 {
     if x < 0 || x >= image.width as i32 || y >= image.height {
         return -1;
     }
@@ -308,6 +327,7 @@ fn region_code(image: &mut ImageMut<'_>, regions: &mut Vec<Region>, x: i32, y: u
 
     flood_fill_seed(
         image,
+        flood_stack,
         x,
         y,
         pixel,
@@ -362,6 +382,7 @@ fn find_other_corners(user_data: &mut UserData<'_>, y: usize, left: i32, right: 
 
 fn find_region_corners(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     region: &Region,
     rcode: Pixel,
     point: &Point,
@@ -376,6 +397,7 @@ fn find_region_corners(
 
     flood_fill_seed(
         image,
+        flood_stack,
         region.seed.x,
         region.seed.y as usize,
         rcode,
@@ -403,6 +425,7 @@ fn find_region_corners(
 
     flood_fill_seed(
         image,
+        flood_stack,
         region.seed.x,
         region.seed.y as usize,
         1,
@@ -414,6 +437,7 @@ fn find_region_corners(
 
 fn record_capstone(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut [Region],
     capstones: &mut Vec<Capstone>,
     ring: Pixel,
@@ -439,24 +463,39 @@ fn record_capstone(
     /* Find the corners of the ring */
     let region = &regions[ring as usize];
     let seed = &regions[stone as usize].seed;
-    find_region_corners(image, region, ring, seed, &mut capstone.corners);
+    find_region_corners(
+        image,
+        flood_stack,
+        region,
+        ring,
+        seed,
+        &mut capstone.corners,
+    );
 
     /* Set up the perspective transform and find the center */
     perspective_setup(&mut capstone.c, &capstone.corners, 7.0, 7.0);
     perspective_map(&capstone.c, 3.5, 3.5, &mut capstone.center);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn test_capstone(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut Vec<Region>,
     capstones: &mut Vec<Capstone>,
     x: i32,
     y: usize,
     pb: &[i32],
 ) {
-    let ring_right = region_code(image, regions, x - pb[4], y);
-    let stone = region_code(image, regions, x - pb[4] - pb[3] - pb[2], y);
-    let ring_left = region_code(image, regions, x - pb[4] - pb[3] - pb[2] - pb[1] - pb[0], y);
+    let ring_right = region_code(image, flood_stack, regions, x - pb[4], y);
+    let stone = region_code(image, flood_stack, regions, x - pb[4] - pb[3] - pb[2], y);
+    let ring_left = region_code(
+        image,
+        flood_stack,
+        regions,
+        x - pb[4] - pb[3] - pb[2] - pb[1] - pb[0],
+        y,
+    );
     if ring_left < 0 || ring_right < 0 || stone < 0 {
         return;
     }
@@ -481,11 +520,19 @@ fn test_capstone(
         return;
     }
 
-    record_capstone(image, regions, capstones, ring_left as Pixel, stone);
+    record_capstone(
+        image,
+        flood_stack,
+        regions,
+        capstones,
+        ring_left as Pixel,
+        stone,
+    );
 }
 
 fn finder_scan(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut Vec<Region>,
     capstones: &mut Vec<Capstone>,
     y: usize,
@@ -523,7 +570,7 @@ fn finder_scan(
                 }
 
                 if ok != 0 {
-                    test_capstone(image, regions, capstones, x as i32, y, &pb);
+                    test_capstone(image, flood_stack, regions, capstones, x as i32, y, &pb);
                 }
             }
         }
@@ -535,6 +582,7 @@ fn finder_scan(
 
 fn find_alignment_pattern(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     capstones: &[Capstone],
     regions: &mut Vec<Region>,
     qr: &mut Grid,
@@ -570,7 +618,7 @@ fn find_alignment_pattern(
 
     while step_size * step_size < size_estimate * 100 {
         for _ in 0..step_size {
-            let code = region_code(image, regions, b.x, b.y as usize);
+            let code = region_code(image, flood_stack, regions, b.x, b.y as usize);
             if code >= 0 {
                 let reg = &regions[code as usize];
                 if reg.count >= size_estimate / 2 && reg.count <= size_estimate * 2 {
@@ -669,7 +717,7 @@ fn timing_scan(image: &Image<'_>, p0: &Point, p1: &Point) -> i32 {
             if is_x_dom {
                 y += nondom_step;
             } else {
-                x += dom_step;
+                x += nondom_step;
             }
             a -= d;
         }
@@ -769,22 +817,41 @@ impl<'a> From<&'a ImageMut<'a>> for Image<'a> {
     }
 }
 
+#[inline]
 fn fitness_cell(qr: &Grid, image: &Image<'_>, x: i32, y: i32) -> i32 {
     static OFFSETS: [f32; 3] = [0.3, 0.5, 0.7];
 
+    let c = &qr.c;
+    let fx = x as f32;
+    let fy = y as f32;
+    let base_x = c[0] * fx + c[1] * fy + c[2];
+    let base_y = c[3] * fx + c[4] * fy + c[5];
+    let base_den = c[6] * fx + c[7] * fy + 1.0f32;
+
+    let w = image.width;
+    let h = image.height;
     let mut score = 0;
-    let mut p = Point::default();
 
-    for v in &OFFSETS {
-        for u in &OFFSETS {
-            p.clear();
-            perspective_map(&qr.c, x as f32 + *u, y as f32 + *v, &mut p);
-
-            if !(p.y < 0 || p.y >= image.height as i32 || p.x < 0 || p.x >= image.width as i32) {
-                if image.pixels[(p.y * image.width as i32 + p.x) as usize] != 0 {
-                    score += 1;
-                } else {
-                    score -= 1;
+    for &v in &OFFSETS {
+        let vx = base_x + c[1] * v;
+        let vy = base_y + c[4] * v;
+        let vden = base_den + c[7] * v;
+        for &u in &OFFSETS {
+            let inv_den = 1.0f32 / (vden + c[6] * u);
+            let px_f = (vx + c[0] * u) * inv_den;
+            let py_f = (vy + c[3] * u) * inv_den;
+            if px_f >= -0.5 && py_f >= -0.5 {
+                let px = (px_f + 0.5) as usize;
+                let py = (py_f + 0.5) as usize;
+                if px < w && py < h {
+                    // Safety: `px < w && py < h` and `pixels.len() >= w * h`
+                    // (maintained by `Quirc::resize`).
+                    let pixel = unsafe { *image.pixels.get_unchecked(py * w + px) };
+                    if pixel != 0 {
+                        score += 1;
+                    } else {
+                        score -= 1;
+                    }
                 }
             }
         }
@@ -875,6 +942,7 @@ fn fitness_all(qr: &Grid, image: &Image<'_>) -> i32 {
 }
 
 fn jiggle_perspective(qr: &mut Grid, image: &Image<'_>) {
+    assert!(image.pixels.len() >= image.width * image.height);
     let mut best = fitness_all(qr, image);
     let mut adjustments: [f32; 8] = [0.; 8];
 
@@ -883,17 +951,20 @@ fn jiggle_perspective(qr: &mut Grid, image: &Image<'_>) {
     }
 
     for _pass in 0..5 {
-        for i in 0..16 {
-            let j = i >> 1;
+        for (j, &step) in adjustments.iter().enumerate() {
             let old = qr.c[j];
-            let step = adjustments[j];
-            qr.c[j] = if i & 1 != 0 { old + step } else { old - step };
-
+            qr.c[j] = old - step;
             let test = fitness_all(qr, image);
             if test > best {
-                best = test
+                best = test;
+                continue;
+            }
+            qr.c[j] = old + step;
+            let test = fitness_all(qr, image);
+            if test > best {
+                best = test;
             } else {
-                qr.c[j] = old
+                qr.c[j] = old;
             }
         }
 
@@ -906,7 +977,7 @@ fn jiggle_perspective(qr: &mut Grid, image: &Image<'_>) {
 /// Once the capstones are in place and an alignment point has been
 /// chosen, we call this function to set up a grid-reading perspective
 /// transform.
-fn setup_qr_perspective(qr: &mut Grid, capstones: &[Capstone], image: &Image<'_>) {
+fn setup_qr_perspective(qr: &mut Grid, capstones: &[Capstone], image: &Image<'_>, jiggle: bool) {
     /* Set up the perspective map for reading the grid */
     let rect = [
         capstones[qr.caps[1]].corners[0],
@@ -922,7 +993,9 @@ fn setup_qr_perspective(qr: &mut Grid, capstones: &[Capstone], image: &Image<'_>
         (qr.grid_size - 7) as f32,
     );
 
-    jiggle_perspective(qr, image);
+    if jiggle {
+        jiggle_perspective(qr, image);
+    }
 }
 
 /// Rotate the capstone with so that corner 0 is the leftmost with respect
@@ -949,14 +1022,17 @@ fn rotate_capstone(cap: &mut Capstone, h0: &Point, hd: &Point) {
     perspective_setup(&mut cap.c, &cap.corners, 7.0, 7.0);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_qr_grid(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut Vec<Region>,
     capstones: &mut [Capstone],
     grids: &mut Vec<Grid>,
     mut a: usize,
     b: usize,
     mut c: usize,
+    jiggle: bool,
 ) {
     if grids.len() >= 8 {
         return;
@@ -1015,7 +1091,7 @@ fn record_qr_grid(
             /* On V2+ grids, we should use the alignment pattern. */
             if qr.grid_size > 21 {
                 /* Try to find the actual location of the alignment pattern. */
-                find_alignment_pattern(image, capstones, regions, qr);
+                find_alignment_pattern(image, flood_stack, capstones, regions, qr);
                 /* Find the point of the alignment pattern closest to the
                  * top-left of the QR grid.
                  */
@@ -1040,6 +1116,7 @@ fn record_qr_grid(
 
                     flood_fill_seed::<fn(&mut UserData<'_>, usize, i32, i32) -> ()>(
                         image,
+                        flood_stack,
                         reg.seed.x,
                         reg.seed.y as usize,
                         align_region,
@@ -1049,6 +1126,7 @@ fn record_qr_grid(
                     );
                     flood_fill_seed(
                         image,
+                        flood_stack,
                         reg.seed.x,
                         reg.seed.y as usize,
                         1,
@@ -1060,7 +1138,7 @@ fn record_qr_grid(
                 }
             }
 
-            setup_qr_perspective(qr, capstones, &Image::from(&*image));
+            setup_qr_perspective(qr, capstones, &Image::from(&*image), jiggle);
             return;
         }
     }
@@ -1075,14 +1153,17 @@ fn record_qr_grid(
     grids.pop();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn test_neighbours(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut Vec<Region>,
     capstones: &mut [Capstone],
     grids: &mut Vec<Grid>,
     i: usize,
     hlist: &NeighbourList,
     vlist: &NeighbourList,
+    jiggle: bool,
 ) {
     let mut best_score = 0.0;
     let mut best_h = -1;
@@ -1111,21 +1192,26 @@ fn test_neighbours(
 
     record_qr_grid(
         image,
+        flood_stack,
         regions,
         capstones,
         grids,
         best_h as usize,
         i,
         best_v as usize,
+        jiggle,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn test_grouping(
     image: &mut ImageMut<'_>,
+    flood_stack: &mut Vec<(u16, u16)>,
     regions: &mut Vec<Region>,
     capstones: &mut [Capstone],
     grids: &mut Vec<Grid>,
     i: usize,
+    jiggle: bool,
 ) {
     let mut hlist = NeighbourList {
         n: [Neighbour {
@@ -1165,7 +1251,7 @@ fn test_grouping(
         u = (u - 3.5).abs();
         v = (v - 3.5).abs();
 
-        if u < 0.2 * v {
+        if u < 0.2 * v && hlist.count < hlist.n.len() {
             let count = hlist.count;
             hlist.count += 1;
             let n = &mut hlist.n[count];
@@ -1173,7 +1259,7 @@ fn test_grouping(
             n.distance = v;
         }
 
-        if v < 0.2 * u {
+        if v < 0.2 * u && vlist.count < vlist.n.len() {
             let count = vlist.count;
             vlist.count += 1;
             let n = &mut vlist.n[count];
@@ -1186,15 +1272,17 @@ fn test_grouping(
         return;
     }
 
-    test_neighbours(image, regions, capstones, grids, i, &hlist, &vlist);
-}
-
-fn pixels_setup(q: &mut Quirc, mut luma: impl FnMut(usize) -> u8, threshold: u8) {
-    let dest = &mut q.pixels;
-
-    for (index, dest) in dest.iter_mut().enumerate() {
-        *dest = if luma(index) < threshold { 1 } else { 0 } as Pixel;
-    }
+    test_neighbours(
+        image,
+        flood_stack,
+        regions,
+        capstones,
+        grids,
+        i,
+        &hlist,
+        &vlist,
+        jiggle,
+    );
 }
 
 impl Quirc {
@@ -1211,23 +1299,73 @@ impl Quirc {
     }
 
     /// Identify codes without allocating a separate grayscale source image.
-    /// `luma` returns the luminance at a row-major pixel index. It is called
-    /// twice per pixel (histogram, then thresholding) and must return the same
-    /// value on both passes. The source must stay unchanged until this returns.
+    /// `luma` returns the luminance at a row-major pixel index. Each pixel is
+    /// sampled once into the internal workspace, histogrammed for Otsu
+    /// thresholding, and binarized in place.
     pub fn identify_with_luma(
         &mut self,
         width: usize,
         height: usize,
         mut luma: impl FnMut(usize) -> u8,
     ) -> CodeIter<'_> {
+        self.identify_from_rows_internal(
+            width,
+            height,
+            |y, row| {
+                let base = y * width;
+                for (x, slot) in row.iter_mut().enumerate() {
+                    *slot = u16::from(luma(base + x));
+                }
+            },
+            true,
+        );
+
+        CodeIter {
+            quirc: self,
+            current: 0,
+        }
+    }
+
+    /// Identify candidate QR grids from a single-pass row sampler without
+    /// running `jiggle_perspective`. Callers can decode each grid via
+    /// [`Self::extract_grid`] first and fall back to [`Self::jiggle_grid`]
+    /// only when initial decoding fails.
+    pub fn identify_rows_lazy(
+        &mut self,
+        width: usize,
+        height: usize,
+        fill_row: impl FnMut(usize, &mut [Pixel]),
+    ) -> usize {
+        self.identify_from_rows_internal(width, height, fill_row, false);
+        self.grids.len()
+    }
+
+    fn identify_from_rows_internal(
+        &mut self,
+        width: usize,
+        height: usize,
+        mut fill_row: impl FnMut(usize, &mut [Pixel]),
+        jiggle: bool,
+    ) {
         self.resize(width, height);
 
         self.reset();
         self.regions.push(Default::default());
         self.regions.push(Default::default());
 
-        let threshold = otsu(self, &mut luma);
-        pixels_setup(self, luma, threshold);
+        let mut histogram = [0u32; 256];
+        for (y, row) in self.pixels.chunks_exact_mut(width).enumerate() {
+            fill_row(y, row);
+            for &pixel in row.iter() {
+                let idx = (pixel & 0xff) as usize;
+                histogram[idx] = histogram[idx].wrapping_add(1);
+            }
+        }
+
+        let threshold = Pixel::from(otsu_from_histogram(&histogram, width * height));
+        for pixel in &mut self.pixels {
+            *pixel = Pixel::from(*pixel < threshold);
+        }
 
         let mut image = ImageMut {
             pixels: &mut self.pixels,
@@ -1236,28 +1374,52 @@ impl Quirc {
         };
         let regions = &mut self.regions;
         let capstones = &mut self.capstones;
+        let flood_stack = &mut self.flood_stack;
 
         for i in 0..self.h {
-            finder_scan(&mut image, regions, capstones, i);
+            finder_scan(&mut image, flood_stack, regions, capstones, i);
         }
 
         let grids = &mut self.grids;
         for i in 0..capstones.len() {
-            test_grouping(&mut image, regions, capstones, grids, i);
+            test_grouping(
+                &mut image,
+                flood_stack,
+                regions,
+                capstones,
+                grids,
+                i,
+                jiggle,
+            );
         }
+    }
 
-        CodeIter {
-            quirc: self,
-            current: 0,
+    /// Refine a previously identified grid's perspective transform with
+    /// `jiggle_perspective`. Intended as a fallback after an un-jiggled decode
+    /// fails.
+    pub fn jiggle_grid(&mut self, index: usize) {
+        if index >= self.grids.len() {
+            return;
         }
+        let image = Image {
+            pixels: &self.pixels,
+            width: self.w,
+            height: self.h,
+        };
+        jiggle_perspective(&mut self.grids[index], &image);
+    }
+
+    /// Extract the QR-code specified by the given index.
+    pub fn extract_grid(&self, index: usize) -> Result<Code, ExtractError> {
+        self.extract(index)
     }
 
     /// Extract the QR-code specified by the given index.
     fn extract(&self, index: usize) -> Result<Code, ExtractError> {
-        let qr = self.grids[index];
-        if index > self.count() {
+        if index >= self.count() {
             return Err(ExtractError::OutOfBounds);
         }
+        let qr = self.grids[index];
 
         let mut code = Code::default();
 

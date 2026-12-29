@@ -15,6 +15,7 @@ pub struct Quirc {
     pub regions: Vec<Region>,
     pub capstones: Vec<Capstone>,
     pub grids: Vec<Grid>,
+    pub(crate) flood_stack: Vec<(u16, u16)>,
 }
 
 impl Default for Quirc {
@@ -26,6 +27,7 @@ impl Default for Quirc {
             regions: Vec::with_capacity(254),
             capstones: Vec::with_capacity(32),
             grids: Vec::with_capacity(8),
+            flood_stack: Vec::with_capacity(64),
         }
     }
 }
@@ -69,6 +71,7 @@ impl Quirc {
         self.regions.clear();
         self.capstones.clear();
         self.grids.clear();
+        self.flood_stack.clear();
     }
 }
 

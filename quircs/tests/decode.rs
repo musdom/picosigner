@@ -45,3 +45,29 @@ fn flipping_twice_preserves_a_code() {
     assert_eq!(code.cell_bitmap, original);
     assert_eq!(code.decode().unwrap().payload, b"Hello");
 }
+
+#[test]
+fn lazy_row_identify_decodes_without_jiggle_and_bounds_checks_extract() {
+    let image = image::open("tests/data/Hello+World.png")
+        .unwrap()
+        .into_luma8();
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let mut decoder = Quirc::default();
+    let count = decoder.identify_rows_lazy(w, h, |y, row| {
+        let src = &image.as_raw()[y * w..(y + 1) * w];
+        for (dst, &px) in row.iter_mut().zip(src.iter()) {
+            *dst = u16::from(px);
+        }
+    });
+    assert_eq!(count, 2);
+    assert_eq!(
+        decoder.extract_grid(0).unwrap().decode().unwrap().payload,
+        b"Hello"
+    );
+    decoder.jiggle_grid(1);
+    assert_eq!(
+        decoder.extract_grid(1).unwrap().decode().unwrap().payload,
+        b"World"
+    );
+    assert!(decoder.extract_grid(count).is_err());
+}

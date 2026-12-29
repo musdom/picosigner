@@ -7,12 +7,17 @@ use crate::quirc::*;
 use crate::version_db::*;
 use crate::DecodeError;
 
+/// Maximum total codewords in a Version 40 QR symbol (3,706 bytes).
+/// Both raw interleaved codewords and deinterleaved ECC blocks fit within this
+/// bound, saving ~10.4 KiB of stack compared to upstream's 8896-byte arrays.
+const MAX_CODEWORDS: usize = 3706;
+
 #[derive(Copy, Clone)]
 struct Datastream {
-    raw: [u8; 8896],
+    raw: [u8; MAX_CODEWORDS],
     data_bits: i32,
     ptr: i32,
-    data: [u8; 8896],
+    data: [u8; MAX_CODEWORDS],
 }
 
 /// Galois Field.
@@ -702,13 +707,6 @@ fn decode_payload(data: &mut Data, ds: &mut Datastream) -> Result<(), DecodeErro
 impl Code {
     /// Decode a QR-code, returning the payload data.
     pub fn decode(&self) -> Result<Data, DecodeError> {
-        let mut ds: Datastream = Datastream {
-            raw: [0; 8896],
-            data_bits: 0,
-            ptr: 0,
-            data: [0; 8896],
-        };
-
         if (self.size - 17) % 4 != 0 {
             return Err(DecodeError::InvalidGridSize);
         }
@@ -723,12 +721,21 @@ impl Code {
             return Err(DecodeError::InvalidVersion);
         }
 
-        /* Read format information -- try both locations */
+        /* Read format information -- try both locations before allocating
+         * and zeroing the Datastream scratch buffers on the stack.
+         */
         let mut res = read_format(self, &mut data, 0);
         if res.is_err() {
             res = read_format(self, &mut data, 1);
         }
         res?;
+
+        let mut ds = Datastream {
+            raw: [0; MAX_CODEWORDS],
+            data_bits: 0,
+            ptr: 0,
+            data: [0; MAX_CODEWORDS],
+        };
 
         read_data(self, &mut data, &mut ds);
         codestream_ecc(&mut data, &mut ds)?;

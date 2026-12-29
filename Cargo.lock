@@ -1416,7 +1416,6 @@ name = "quircs-nostd"
 version = "0.10.3-picosigner.1"
 dependencies = [
  "image",
- "libm",
  "num-derive",
  "num-traits",
  "thiserror",
