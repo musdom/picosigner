@@ -43,6 +43,14 @@ pub enum CameraExposure {
     Screen,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CameraFormat {
+    /// 16-bit RGB565 (`{R4:0, G5:3}`, `{G2:0, B4:0}`).
+    Rgb565,
+    /// 16-bit YUV422 (`Y0, U0, Y1, V0...`) for Y-only 8-bit luma capture.
+    Yuv422,
+}
+
 impl SensorZoom {
     pub const fn factor(self) -> u8 {
         match self {
@@ -156,6 +164,62 @@ where
 
         self.write_pair(0x3800, x_start, y_start)?;
         self.write_pair(0x3804, x_end, y_end)
+    }
+
+    /// Selects a centered sensor crop and tightens `VTS` / AEC max exposure
+    /// for 2x zoom, where the active subsampled readout is only ~480 lines.
+    pub fn set_zoom_with_fast_vts(&mut self, zoom: SensorZoom) -> Result<(), Error<I2C::Error>> {
+        self.set_zoom(zoom)?;
+        let (vts, max_exp) = match zoom {
+            SensorZoom::X1 => (996u16, 984u16),
+            SensorZoom::X2 => (520u16, 508u16),
+        };
+        self.write_pair(0x380c, 2592, vts)?;
+        self.write(0x3a02, (max_exp >> 8) as u8)?;
+        self.write(0x3a03, max_exp as u8)?;
+        self.write(0x3a14, (max_exp >> 8) as u8)?;
+        self.write(0x3a15, max_exp as u8)
+    }
+
+    /// Switches the OV5640 ISP/DVP output format (`0x501f` and `0x4300`).
+    ///
+    /// Both formats transmit 2 bytes per pixel on the DVP bus, so PCLK and
+    /// line timing stay unchanged. `Yuv422` (`0x4300 = 0x30`) outputs
+    /// `Y0, U0, Y1, V0...` per OV5640 datasheet Table 6-5.
+    pub fn set_output_format(&mut self, format: CameraFormat) -> Result<(), Error<I2C::Error>> {
+        match format {
+            CameraFormat::Rgb565 => {
+                self.write(0x501f, 0x01)?;
+                self.write(0x4300, 0x61)
+            }
+            CameraFormat::Yuv422 => {
+                self.write(0x501f, 0x00)?;
+                self.write(0x4300, 0x30)
+            }
+        }
+    }
+
+    /// Enables or disables horizontal mirroring in the OV5640 ISP and sensor
+    /// (`0x3821` bits `[2:1]`, per OV5640 datasheet Table 7-7).
+    ///
+    /// Mirroring in the sensor aligns DVP rows with `Orientation::PortraitTouchAligned`
+    /// at zero CPU cost.
+    pub fn set_mirror(&mut self, enabled: bool) -> Result<(), Error<I2C::Error>> {
+        self.write(0x3821, if enabled { 0x06 } else { 0x00 })
+    }
+
+    /// Enters or exits software standby (`0x3008`: `0x42` standby, `0x02` stream).
+    /// Preserves configured sensor registers while idling outside scan screens.
+    pub fn set_standby(&mut self, standby: bool) -> Result<(), Error<I2C::Error>> {
+        self.write(0x3008, if standby { 0x42 } else { 0x02 })
+    }
+
+    /// Limits maximum analog gain (`0x3a18/0x3a19`) to reduce edge noise on
+    /// backlit displays when `low_noise` is true (`0x0078` ~7.5x vs default
+    /// `0x00f8` ~15.5x).
+    pub fn set_screen_gain_limit(&mut self, low_noise: bool) -> Result<(), Error<I2C::Error>> {
+        self.write(0x3a18, 0x00)?;
+        self.write(0x3a19, if low_noise { 0x78 } else { 0xf8 })
     }
 
     /// Selects automatic exposure settings without changing frame timing,
@@ -555,5 +619,51 @@ mod tests {
             Err(Error::Bus(ErrorKind::Other))
         ));
         assert_eq!(camera.i2c.writes, [0x3503, 0x3a00]);
+    }
+
+    #[test]
+    fn format_mirror_standby_and_zoom_vts_write_expected_registers() {
+        let mut camera = Ov5640::new(SensorBus::default());
+        camera.set_output_format(CameraFormat::Yuv422).unwrap();
+        assert_eq!(camera.i2c.registers[&0x501f], 0x00);
+        assert_eq!(camera.i2c.registers[&0x4300], 0x30);
+
+        camera.set_output_format(CameraFormat::Rgb565).unwrap();
+        assert_eq!(camera.i2c.registers[&0x501f], 0x01);
+        assert_eq!(camera.i2c.registers[&0x4300], 0x61);
+
+        camera.set_mirror(true).unwrap();
+        assert_eq!(camera.i2c.registers[&0x3821], 0x06);
+        camera.set_mirror(false).unwrap();
+        assert_eq!(camera.i2c.registers[&0x3821], 0x00);
+
+        camera.set_standby(true).unwrap();
+        assert_eq!(camera.i2c.registers[&0x3008], 0x42);
+        camera.set_standby(false).unwrap();
+        assert_eq!(camera.i2c.registers[&0x3008], 0x02);
+
+        camera.set_zoom_with_fast_vts(SensorZoom::X2).unwrap();
+        assert_eq!(
+            (u16::from(camera.i2c.registers[&0x380e]) << 8)
+                | u16::from(camera.i2c.registers[&0x380f]),
+            520
+        );
+        assert_eq!(
+            (u16::from(camera.i2c.registers[&0x3a02]) << 8)
+                | u16::from(camera.i2c.registers[&0x3a03]),
+            508
+        );
+
+        camera.set_zoom_with_fast_vts(SensorZoom::X1).unwrap();
+        assert_eq!(
+            (u16::from(camera.i2c.registers[&0x380e]) << 8)
+                | u16::from(camera.i2c.registers[&0x380f]),
+            996
+        );
+        assert_eq!(
+            (u16::from(camera.i2c.registers[&0x3a02]) << 8)
+                | u16::from(camera.i2c.registers[&0x3a03]),
+            984
+        );
     }
 }

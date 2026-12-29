@@ -3,13 +3,13 @@
 
 extern crate alloc;
 
-use embedded_hal::{delay::DelayNs, pwm::SetDutyCycle};
+use embedded_hal::{delay::DelayNs, digital::InputPin, pwm::SetDutyCycle};
 use fugit::RateExtU32;
 use hal::{
     clocks::Clock,
-    dma::{single_buffer, DMAExt, HalfWord},
-    gpio::FunctionPio0,
-    pio::{PIOBuilder, PIOExt, ShiftDirection},
+    dma::{single_buffer, DMAExt},
+    gpio::{FunctionPio0, Interrupt},
+    pio::{Buffers, PIOBuilder, PIOExt, ShiftDirection},
 };
 use heapless::Vec as FixedVec;
 use picosigner as _;
@@ -20,18 +20,17 @@ use picosigner::{
         QR_RESULT_CANCEL_BUTTON, QR_RESULT_CONFIRM_BUTTON, SCAN_CANCEL_BUTTON, SCAN_ZOOM_BUTTON,
     },
 };
-use picosigner_qr::{CameraScanViews, QuircDecoder, Rgb565View, CAMERA_QR_PAYLOAD_CAPACITY};
+use picosigner_qr::{CameraScanViews, Luma8View, QuircDecoder, CAMERA_QR_PAYLOAD_CAPACITY};
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
 use rp2350_2inch_bsc::{
-    CameraExposure, Cst816d, Orientation, Ov5640, SensorZoom, WaveshareLcd, CAMERA_SCAN_HEIGHT,
-    CAMERA_SCAN_WIDTH,
+    framebuffer::{
+        frame_mut, luma_slot, send_frame_dma16, send_rows_dma16, stream_band_dma16,
+        stream_luma_preview_dma16, CameraLumaDmaTarget, PortraitFrame,
+    },
+    CameraExposure, CameraFormat, Cst816d, Orientation, Ov5640, SensorZoom, CAMERA_SCAN_HEIGHT,
+    CAMERA_SCAN_WIDTH, DISPLAY_HEIGHT, DISPLAY_WIDTH,
 };
 use rp235x_hal as hal;
-
-use rp2350_2inch_bsc::framebuffer::{
-    camera_pixels, frame_mut, prepare_camera_preview, CameraDmaTarget, LcdSource, PortraitFrame,
-    CAMERA_PIXELS,
-};
 
 #[link_section = ".start_block"]
 #[used]
@@ -42,36 +41,56 @@ const XTAL_FREQ_HZ: u32 = 12_000_000;
 // Select General for an exposure-only comparison with the original settings.
 const QR_EXPOSURE: CameraExposure = CameraExposure::Screen;
 const BACKLIGHT_DUTY: u16 = 80;
+const SCAN_PREVIEW_ROWS: usize = 256;
+const SCAN_TOUCH_POLL_US: u32 = 10_000;
 
-type Lcd = WaveshareLcd<
-    hal::spi::Spi<
-        hal::spi::Enabled,
-        hal::pac::SPI0,
-        (
-            hal::gpio::Pin<hal::gpio::bank0::Gpio19, hal::gpio::FunctionSpi, hal::gpio::PullDown>,
-            hal::gpio::Pin<hal::gpio::bank0::Gpio18, hal::gpio::FunctionSpi, hal::gpio::PullDown>,
-        ),
-        8,
-    >,
-    hal::gpio::Pin<hal::gpio::bank0::Gpio16, hal::gpio::FunctionSioOutput, hal::gpio::PullDown>,
-    hal::gpio::Pin<hal::gpio::bank0::Gpio17, hal::gpio::FunctionSioOutput, hal::gpio::PullDown>,
-    hal::gpio::Pin<hal::gpio::bank0::Gpio20, hal::gpio::FunctionSioOutput, hal::gpio::PullDown>,
->;
-
-fn send_frame_dma<CH: hal::dma::SingleChannel>(display: &mut Lcd, lcd_dma: &mut Option<CH>) {
-    let channel = lcd_dma.take().expect("LCD DMA channel in use");
-    let channel = display.write_frame_dma(|spi| {
-        let transfer = single_buffer::Config::new(channel, LcdSource, spi).start();
-        let (channel, _source, spi) = transfer.wait();
-        (spi, channel)
+fn start_luma_capture<CH, SM, RX>(
+    mut sm: hal::pio::StateMachine<SM, hal::pio::Stopped>,
+    program_origin: u8,
+    dma_ch: CH,
+    rx: RX,
+    slot: usize,
+) -> (
+    hal::pio::StateMachine<SM, hal::pio::Running>,
+    single_buffer::Transfer<CH, RX, CameraLumaDmaTarget>,
+)
+where
+    CH: hal::dma::SingleChannel,
+    SM: hal::pio::ValidStateMachine,
+    RX: hal::dma::ReadTarget<ReceivedWord = u32>,
+{
+    sm.clear_fifos();
+    sm.exec_instruction(pio::Instruction {
+        operands: pio::InstructionOperands::MOV {
+            destination: pio::MovDestination::ISR,
+            op: pio::MovOperation::None,
+            source: pio::MovSource::NULL,
+        },
+        delay: 0,
+        side_set: None,
     });
-    *lcd_dma = Some(channel);
+    sm.exec_instruction(pio::Instruction {
+        operands: pio::InstructionOperands::JMP {
+            condition: pio::JmpCondition::Always,
+            address: program_origin,
+        },
+        delay: 0,
+        side_set: None,
+    });
+    let transfer = single_buffer::Config::new(dma_ch, rx, CameraLumaDmaTarget::new(slot)).start();
+    let running = sm.start();
+    (running, transfer)
+}
 
-    let device = unsafe { &*hal::pac::SPI0::ptr() };
-    while device.sspsr().read().rne().bit_is_set() {
-        let _ = device.sspdr().read().data().bits();
+#[inline]
+fn touch_irq_pending<P: hal::gpio::PinId>(
+    irq_pin: &mut hal::gpio::Pin<P, hal::gpio::FunctionSioInput, hal::gpio::PullUp>,
+) -> bool {
+    if irq_pin.interrupt_status(Interrupt::EdgeLow) {
+        irq_pin.clear_interrupt(Interrupt::EdgeLow);
+        return true;
     }
-    device.sspicr().write(|w| w.roric().clear_bit_by_one());
+    irq_pin.is_low().unwrap_or(false)
 }
 
 fn wait_for_result_ack<I2C, E, D>(touch: &mut Cst816d<I2C>, timer: &mut hal::Timer<D>)
@@ -93,6 +112,46 @@ where
             _ => {}
         }
         timer.delay_ms(20);
+    }
+}
+
+fn poll_diag_touch<I2C: embedded_hal::i2c::I2c>(
+    touch: &mut Cst816d<I2C>,
+    scan_touch_active: &mut bool,
+    scan_last_touch: &mut (u16, u16),
+    scan_tracker: &mut TouchTracker,
+    zoom_toggled: &mut bool,
+    reset_decoder: &mut bool,
+) {
+    match touch.point() {
+        Ok(None) if *scan_touch_active => {
+            *scan_touch_active = false;
+            if let Some(event) = scan_tracker.event(UiEvent::TouchUp {
+                x: scan_last_touch.0,
+                y: scan_last_touch.1,
+            }) {
+                match event.gesture {
+                    Gesture::Tap if point_in_u16_button(event.x, event.y, SCAN_ZOOM_BUTTON) => {
+                        *zoom_toggled = true;
+                    }
+                    Gesture::Tap if point_in_u16_button(event.x, event.y, SCAN_CANCEL_BUTTON) => {
+                        *reset_decoder = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(None) => {}
+        Ok(Some(point)) if !*scan_touch_active => {
+            *scan_touch_active = true;
+            *scan_last_touch = (point.x, point.y);
+            let _ = scan_tracker.event(UiEvent::TouchDown {
+                x: point.x,
+                y: point.y,
+            });
+        }
+        Ok(Some(point)) => *scan_last_touch = (point.x, point.y),
+        _ => {}
     }
 }
 
@@ -163,6 +222,10 @@ fn main() -> ! {
     let mut touch = Cst816d::new(touch_i2c);
     let _ = touch.init();
 
+    let mut touch_irq = pins.gpio29.into_pull_up_input();
+    touch_irq.set_interrupt_enabled(Interrupt::EdgeLow, true);
+    touch_irq.clear_interrupt(Interrupt::EdgeLow);
+
     let camera_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio22.reconfigure();
     let camera_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
@@ -177,10 +240,12 @@ fn main() -> ! {
     );
     let mut camera = Ov5640::new(camera_i2c);
     camera.init(&mut timer).unwrap();
-    camera.set_zoom(SensorZoom::X1).unwrap();
+    camera.set_output_format(CameraFormat::Yuv422).unwrap();
+    camera.set_mirror(true).unwrap();
     camera.set_fast_frame_timing(true, &mut timer).unwrap();
-    camera.set_fast_frame_period(true).unwrap();
+    camera.set_zoom_with_fast_vts(SensorZoom::X1).unwrap();
     camera.set_exposure(QR_EXPOSURE).unwrap();
+    let _ = camera.set_screen_gain_limit(true);
     camera.set_test_pattern(false).unwrap();
 
     let _camera_pins = (
@@ -198,37 +263,29 @@ fn main() -> ! {
     );
 
     let capture_program = pio::pio_asm!(
-        ".wrap_target",
-        "out x, 32",
-        "out y, 32",
         "wait 0 pin 8",
         "wait 1 pin 8",
-        "mov x, y",
-        "pixel:",
+        ".wrap_target",
         "wait 1 pin 10",
         "in pins, 8",
         "wait 0 pin 10",
         "wait 1 pin 10",
-        "in pins, 8",
         "wait 0 pin 10",
-        "jmp x-- pixel",
         ".wrap"
     );
     let (mut pio, sm0, _, _, _) = pac.PIO0.split(&mut pac.RESETS);
     let installed = pio.install(&capture_program.program).unwrap();
-    let (mut capture_sm, camera_rx, mut camera_tx) = PIOBuilder::from_installed_program(installed)
+    let capture_origin = installed.offset();
+    let (mut capture_sm, mut camera_rx, _camera_tx) = PIOBuilder::from_installed_program(installed)
         .in_pin_base(0)
-        .in_shift_direction(ShiftDirection::Left)
-        .push_threshold(16)
+        .in_shift_direction(ShiftDirection::Right)
+        .push_threshold(32)
         .autopush(true)
-        .autopull(true)
-        .pull_threshold(32)
+        .buffers(Buffers::OnlyRx)
         .clock_divisor_fixed_point(1, 0)
         .build(sm0);
     capture_sm.set_pindirs((0..=10).map(|pin| (pin, hal::pio::PinDir::Input)));
     capture_sm.clear_fifos();
-    let _capture_sm = capture_sm.start();
-    let mut camera_rx = camera_rx.transfer_size(HalfWord);
 
     let dma = pac.DMA.split(&mut pac.RESETS);
     let mut camera_dma = dma.ch0;
@@ -239,42 +296,15 @@ fn main() -> ! {
     let mut scan_views = CameraScanViews::default();
     let mut scan_touch_active = false;
     let mut scan_last_touch = (0u16, 0u16);
+    let mut scan_last_poll_us = timer.get_counter_low();
     let mut scan_tracker = TouchTracker::new(GestureConfig::default());
+    let mut zoom_toggled = false;
+    let mut reset_decoder = false;
 
     loop {
-        let transfer = single_buffer::Config::new(camera_dma, camera_rx, CameraDmaTarget).start();
-        while !camera_tx.write(0) {}
-        while !camera_tx.write((CAMERA_PIXELS - 1) as u32) {}
-        while !transfer.is_done() {
-            core::hint::spin_loop();
-        }
-        let (channel, rx, _) = transfer.wait();
-        camera_dma = channel;
-        camera_rx = rx;
-
-        let mut decoded_payload = FixedVec::<u8, CAMERA_QR_PAYLOAD_CAPACITY>::new();
-        scan_views.scan(|centered_zoom| {
-            // DMA is idle and preview drawing happens only after decoding.
-            let pixels = unsafe { core::slice::from_raw_parts(camera_pixels(), CAMERA_PIXELS) };
-            if let Ok(view) = Rgb565View::<CAMERA_SCAN_WIDTH, CAMERA_SCAN_HEIGHT>::new(
-                pixels,
-                rp2350_2inch_bsc::DISPLAY_WIDTH,
-                rp2350_2inch_bsc::DISPLAY_HEIGHT,
-                centered_zoom,
-            ) {
-                if let Ok((Some(payload), _)) =
-                    decoder.decode_luma_with_timing(|index| view.luma(index), || 0)
-                {
-                    let _ = decoded_payload.extend_from_slice(payload.0);
-                    return true;
-                }
-            }
-            false
-        });
-
-        let display_frame = unsafe { frame_mut() };
-        prepare_camera_preview(display_frame);
+        // Paint the bottom overlay bar before arming double-buffered capture.
         {
+            let display_frame = unsafe { frame_mut() };
             let mut target = PortraitFrame(display_frame);
             draw_scan_overlay(
                 &mut target,
@@ -284,56 +314,143 @@ fn main() -> ! {
                 picosigner::icons::BitcoinIcon::Cross,
             );
         }
-        send_frame_dma(&mut display, &mut lcd_dma);
+        send_rows_dma16(
+            &mut display,
+            &mut lcd_dma,
+            SCAN_PREVIEW_ROWS as u16,
+            (DISPLAY_HEIGHT - SCAN_PREVIEW_ROWS) as u16,
+            || {},
+        );
+        let mut rendered_zoom = sensor_zoom;
 
-        if !decoded_payload.is_empty() {
-            let display_frame = unsafe { frame_mut() };
-            {
-                let mut target = PortraitFrame(display_frame);
-                draw_qr_result(&mut target, &fonts, &decoded_payload);
-            }
-            send_frame_dma(&mut display, &mut lcd_dma);
-            wait_for_result_ack(&mut touch, &mut timer);
-            scan_touch_active = true;
-            continue;
-        }
+        // Capture initial frame into slot 0.
+        let mut ready_slot = 0usize;
+        let (running, transfer) = start_luma_capture(
+            capture_sm,
+            capture_origin,
+            camera_dma,
+            camera_rx,
+            ready_slot,
+        );
+        let (ch, rx, _) = transfer.wait();
+        capture_sm = running.stop();
+        camera_dma = ch;
+        camera_rx = rx;
 
-        match touch.point() {
-            Ok(None) if scan_touch_active => {
-                scan_touch_active = false;
-                if let Some(event) = scan_tracker.event(UiEvent::TouchUp {
-                    x: scan_last_touch.0,
-                    y: scan_last_touch.1,
-                }) {
-                    match event.gesture {
-                        Gesture::Tap if point_in_u16_button(event.x, event.y, SCAN_ZOOM_BUTTON) => {
-                            let next_zoom = sensor_zoom.toggle();
-                            if camera.set_zoom(next_zoom).is_ok() {
-                                sensor_zoom = next_zoom;
-                            }
-                        }
-                        Gesture::Tap
-                            if point_in_u16_button(event.x, event.y, SCAN_CANCEL_BUTTON) =>
-                        {
-                            decoder = QuircDecoder::new();
-                            scan_views = CameraScanViews::default();
-                        }
-                        _ => {}
-                    }
+        let mut decoded_payload = FixedVec::<u8, CAMERA_QR_PAYLOAD_CAPACITY>::new();
+
+        while decoded_payload.is_empty() {
+            if zoom_toggled {
+                zoom_toggled = false;
+                let next_zoom = sensor_zoom.toggle();
+                if camera.set_zoom_with_fast_vts(next_zoom).is_ok() {
+                    sensor_zoom = next_zoom;
                 }
             }
-            Ok(None) => {}
-            Ok(Some(point)) if !scan_touch_active => {
-                scan_touch_active = true;
-                scan_last_touch = (point.x, point.y);
-                let _ = scan_tracker.event(UiEvent::TouchDown {
-                    x: point.x,
-                    y: point.y,
-                });
+            if reset_decoder {
+                reset_decoder = false;
+                decoder = QuircDecoder::new();
+                scan_views = CameraScanViews::default();
             }
-            Ok(Some(point)) => scan_last_touch = (point.x, point.y),
-            _ => {}
+
+            let back_slot = 1 - ready_slot;
+            let (running_sm, bg_transfer) =
+                start_luma_capture(capture_sm, capture_origin, camera_dma, camera_rx, back_slot);
+
+            let luma = unsafe { luma_slot(ready_slot) };
+            stream_luma_preview_dma16(&mut display, &mut lcd_dma, luma, SCAN_PREVIEW_ROWS, || {
+                let now = timer.get_counter_low();
+                if (scan_touch_active || touch_irq_pending(&mut touch_irq))
+                    && now.wrapping_sub(scan_last_poll_us) >= SCAN_TOUCH_POLL_US
+                {
+                    scan_last_poll_us = now;
+                    poll_diag_touch(
+                        &mut touch,
+                        &mut scan_touch_active,
+                        &mut scan_last_touch,
+                        &mut scan_tracker,
+                        &mut zoom_toggled,
+                        &mut reset_decoder,
+                    );
+                }
+            });
+
+            scan_views.scan_single(false, |centered_zoom| {
+                if let Ok(view) = Luma8View::<CAMERA_SCAN_WIDTH, CAMERA_SCAN_HEIGHT>::new(
+                    luma,
+                    DISPLAY_WIDTH,
+                    DISPLAY_HEIGHT,
+                    centered_zoom,
+                ) {
+                    if let Ok((Some(payload), _)) =
+                        decoder.decode_luma8_view_with_timing(&view, || 0)
+                    {
+                        let _ = decoded_payload.extend_from_slice(payload.0);
+                        return true;
+                    }
+                }
+                false
+            });
+
+            if decoded_payload.is_empty() && sensor_zoom != rendered_zoom {
+                rendered_zoom = sensor_zoom;
+                stream_band_dma16(
+                    &mut display,
+                    &mut lcd_dma,
+                    SCAN_PREVIEW_ROWS as u16,
+                    (DISPLAY_HEIGHT - SCAN_PREVIEW_ROWS) as u16,
+                    |strip| {
+                        draw_scan_overlay(
+                            strip,
+                            &fonts,
+                            sensor_zoom.factor(),
+                            (0, 0),
+                            picosigner::icons::BitcoinIcon::Cross,
+                        );
+                    },
+                    || {},
+                );
+            }
+
+            if !decoded_payload.is_empty() {
+                capture_sm = running_sm.stop();
+                let (ch, rx, _) = bg_transfer.abort();
+                camera_dma = ch;
+                camera_rx = rx;
+            } else {
+                while !bg_transfer.is_done() {
+                    let now = timer.get_counter_low();
+                    if (scan_touch_active || touch_irq_pending(&mut touch_irq))
+                        && now.wrapping_sub(scan_last_poll_us) >= SCAN_TOUCH_POLL_US
+                    {
+                        scan_last_poll_us = now;
+                        poll_diag_touch(
+                            &mut touch,
+                            &mut scan_touch_active,
+                            &mut scan_last_touch,
+                            &mut scan_tracker,
+                            &mut zoom_toggled,
+                            &mut reset_decoder,
+                        );
+                    }
+                    core::hint::spin_loop();
+                }
+                let (ch, rx, _) = bg_transfer.wait();
+                capture_sm = running_sm.stop();
+                camera_dma = ch;
+                camera_rx = rx;
+                ready_slot = back_slot;
+            }
         }
+
+        let display_frame = unsafe { frame_mut() };
+        {
+            let mut target = PortraitFrame(display_frame);
+            draw_qr_result(&mut target, &fonts, &decoded_payload);
+        }
+        send_frame_dma16(&mut display, &mut lcd_dma, || {});
+        wait_for_result_ack(&mut touch, &mut timer);
+        scan_touch_active = true;
     }
 }
 
