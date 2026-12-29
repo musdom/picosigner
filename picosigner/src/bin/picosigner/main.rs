@@ -27,18 +27,18 @@ use picosigner::{
         SCAN_CANCEL_BUTTON, SCAN_ZOOM_BUTTON,
     },
 };
-use picosigner_board::{
-    CameraExposure, CoordinatedSeedStore, Cst816d, Orientation, Ov5640, Rp2350FlashCoordinator,
-    Rp2350NorFlash, Rp2350Trng, SensorZoom, TransactionalSeedStore, WaveshareLcd,
-    CAMERA_GRAY_HEIGHT, CAMERA_GRAY_WIDTH, CAMERA_SCAN_HEIGHT, CAMERA_SCAN_WIDTH, DISPLAY_HEIGHT,
-    DISPLAY_WIDTH,
-};
 use picosigner_qr::{
     extract_rgb565_volatile, BbqrCollector, CameraScanViews, QuircDecoder, Rgb565View,
     UrPsbtCollector, CAMERA_QR_PAYLOAD_CAPACITY, MAX_PSBT_BYTES,
 };
 use picosigner_ui::{Gesture, GestureConfig, Navigator, Screen, TouchTracker, UiEvent};
 use picosigner_wallet::Network;
+use rp2350_2inch_bsc::{
+    CameraExposure, CoordinatedSeedStore, Cst816d, Orientation, Ov5640, Rp2350FlashCoordinator,
+    Rp2350NorFlash, Rp2350Trng, SensorZoom, TransactionalSeedStore, WaveshareLcd,
+    CAMERA_GRAY_HEIGHT, CAMERA_GRAY_WIDTH, CAMERA_SCAN_HEIGHT, CAMERA_SCAN_WIDTH, DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
+};
 use rp235x_hal as hal;
 use usb_device::{class_prelude::UsbBusAllocator, prelude::*};
 #[cfg(feature = "debug")]
@@ -51,11 +51,11 @@ mod serial_debug;
 mod usb_reset;
 use export::run_signed_export;
 use picosigner::ui::text_point;
-use picosigner_board::framebuffer::{
+use qr_views::draw_scan_overlay;
+use rp2350_2inch_bsc::framebuffer::{
     camera_pixels, frame_mut, prepare_camera_preview, CameraDmaTarget, LcdSource, PortraitFrame,
     CAMERA_PIXELS,
 };
-use qr_views::draw_scan_overlay;
 
 #[link_section = ".start_block"]
 #[used]

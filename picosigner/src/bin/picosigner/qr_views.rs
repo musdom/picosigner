@@ -7,7 +7,7 @@ use picosigner::{
     palette,
     ui::{draw_scan_overlay as draw_shared_scan_overlay, text_point, Fonts},
 };
-use picosigner_board::{
+use rp2350_2inch_bsc::{
     framebuffer::{frame_mut, PortraitFrame},
     SensorZoom, WaveshareLcd,
 };

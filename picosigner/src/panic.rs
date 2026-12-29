@@ -17,7 +17,7 @@ use embedded_graphics::{
 };
 use embedded_hal::{delay::DelayNs, digital::OutputPin};
 use fugit::RateExtU32;
-use picosigner_board::Orientation;
+use rp2350_2inch_bsc::Orientation;
 use rp235x_hal as hal;
 
 /// 240 px / 6 px per glyph, minus a one-glyph margin on each side.

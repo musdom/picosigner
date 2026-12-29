@@ -1,10 +1,10 @@
 /target
-picosigner-emulator/input.psbt
-picosigner-emulator/signed.psbt
-picosigner-emulator/wallet-state.bin
-picosigner-emulator/*.tmp
+emulator/input.psbt
+emulator/signed.psbt
+emulator/wallet-state.bin
+emulator/*.tmp
 conteng
 # Renders written beside a golden baseline when it does not match.
-picosigner-emulator/tests/golden/*.actual.png
+emulator/tests/golden/*.actual.png
 
-picosigner-emulator/wallet-state.settings
+emulator/wallet-state.settings

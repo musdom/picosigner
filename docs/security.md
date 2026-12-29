@@ -12,8 +12,8 @@ following are known gaps, not oversights:
 
 | Gap | Where | Status |
 | --- | --- | --- |
-| Seed entropy stored in plaintext | `StoredSeed`, `picosigner-board/src/lib.rs` | Stage 3 |
-| `StoredSeed` is `Copy`/`Debug` with no `Drop`/`Zeroize`, so raw entropy propagates unzeroized | `picosigner-board/src/lib.rs:137` | Stage 3 |
+| Seed entropy stored in plaintext | `StoredSeed`, `rp2350-2inch-bsc/src/lib.rs` | Stage 3 |
+| `StoredSeed` is `Copy`/`Debug` with no `Drop`/`Zeroize`, so raw entropy propagates unzeroized | `rp2350-2inch-bsc/src/lib.rs:137` | Stage 3 |
 | No PIN or attempt policy | — | Stage 3 |
 | Secure boot and glitch detectors not enabled | RP2350 fuses | Stage 3 |
 | Anti-exfil ([Dark Skippy](https://darkskippy.com/)) | signing path | Stage 3 |
@@ -50,11 +50,11 @@ explaining what to check:
 
 | File | Holds |
 | --- | --- |
-| `picosigner-wallet/src/review.rs` | `review` — parses the PSBT within fixed bounds and builds what the user is shown, including which outputs are genuinely change. |
-| `picosigner-wallet/src/sign.rs` | `sign` — re-checks the reviewed digest, applies the signing policy, and signs only owned inputs. |
-| `picosigner-wallet/src/descriptor.rs` | Descriptor construction, parsing, and the cache tag that binds a cached descriptor to its wallet. |
+| `wallet/src/review.rs` | `review` — parses the PSBT within fixed bounds and builds what the user is shown, including which outputs are genuinely change. |
+| `wallet/src/sign.rs` | `sign` — re-checks the reviewed digest, applies the signing policy, and signs only owned inputs. |
+| `wallet/src/descriptor.rs` | Descriptor construction, parsing, and the cache tag that binds a cached descriptor to its wallet. |
 
-`picosigner-wallet/src/lib.rs` holds the shared types (`WalletSecret`,
+`wallet/src/lib.rs` holds the shared types (`WalletSecret`,
 `WalletSession`, the error enum) and the entropy mixer.
 
 Bounds live at the top of `lib.rs`: PSBTs are capped at 32 KiB with at most 64

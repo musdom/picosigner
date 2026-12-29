@@ -1202,37 +1202,18 @@ dependencies = [
  "embedded-ttf",
  "fugit",
  "heapless",
- "picosigner-board",
  "picosigner-qr",
  "picosigner-ui",
  "picosigner-wallet",
  "pio",
  "quircs-nostd",
  "rp-binary-info",
+ "rp2350-2inch-bsc",
  "rp235x-hal",
  "rusttype",
  "usb-device",
  "usbd-serial",
  "zeroize",
-]
-
-[[package]]
-name = "picosigner-board"
-version = "0.1.0"
-dependencies = [
- "critical-section",
- "embedded-graphics",
- "embedded-hal 1.0.0",
- "fugit",
- "heapless",
- "picosigner",
- "picosigner-qr",
- "picosigner-ui",
- "pio",
- "rand_core 0.9.5",
- "rp235x-hal",
- "usb-device",
- "usbd-serial",
 ]
 
 [[package]]
@@ -1246,11 +1227,11 @@ dependencies = [
  "getrandom 0.2.17",
  "heapless",
  "picosigner",
- "picosigner-board",
  "picosigner-qr",
  "picosigner-ui",
  "picosigner-wallet",
  "quircs-nostd",
+ "rp2350-2inch-bsc",
  "tempfile",
 ]
 
@@ -1589,6 +1570,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8288358786b1458fb2caac8c4b40fb529ef4200d6c46467e2695b7a8ba573ae8"
 dependencies = [
  "fugit",
+]
+
+[[package]]
+name = "rp2350-2inch-bsc"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embedded-graphics",
+ "embedded-hal 1.0.0",
+ "fugit",
+ "heapless",
+ "picosigner",
+ "picosigner-qr",
+ "picosigner-ui",
+ "pio",
+ "rand_core 0.9.5",
+ "rp235x-hal",
+ "usb-device",
+ "usbd-serial",
 ]
 
 [[package]]

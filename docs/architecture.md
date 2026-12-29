@@ -8,25 +8,25 @@ for the trust boundaries.
 
 The repository root is a virtual Cargo workspace.
 
-| Crate | Responsibility | `no_std` |
-| --- | --- | --- |
-| `picosigner` | Application state and the UI, split by concern (see below), plus the firmware binary. | yes |
-| `picosigner-board` | Hardware: LCD, touch, camera, framebuffer, TRNG, flash storage, multicore coordination. Owns the traits the app is generic over, and the diagnostics in `examples/`. | yes |
-| `picosigner-wallet` | Bitcoin, split by concern: `review.rs`, `sign.rs`, `descriptor.rs`, `frost_backup.rs`, with shared types in `lib.rs`. **No UI dependency.** | yes |
-| `picosigner-qr` | QR encode/decode, BBQr and UR transport, camera frame extraction. Symbol construction shared by all three encoders lives in `matrix.rs`. | yes |
-| `picosigner-ui` | Screen enum, gestures, touch tracking, and the widget layer: `Rect`, the `Widget` trait, `KeyGrid`, and the colour `Theme`. Host-testable, no hardware. | yes |
-| `picosigner-emulator` | Desktop harness. Runs the **real** state machine and renderer under SDL. | no (`std`) |
-| `quircs`, `embedded-ttf` | Vendored forks. Provenance in each `UPSTREAM.md`. | yes |
+| Crate | Directory | Responsibility | `no_std` |
+| --- | --- | --- | --- |
+| `picosigner` | `picosigner/` | Application state and the UI, split by concern (see below), plus the firmware binary. | yes |
+| `rp2350-2inch-bsc` | `rp2350-2inch-bsc/` | Hardware: LCD, touch, camera, framebuffer, TRNG, flash storage, multicore coordination. Owns the traits the app is generic over, and the diagnostics in `examples/`. | yes |
+| `picosigner-wallet` | `wallet/` | Bitcoin, split by concern: `review.rs`, `sign.rs`, `descriptor.rs`, `frost_backup.rs`, with shared types in `lib.rs`. **No UI dependency.** | yes |
+| `picosigner-qr` | `qr/` | QR encode/decode, BBQr and UR transport, camera frame extraction. Symbol construction shared by all three encoders lives in `matrix.rs`. | yes |
+| `picosigner-ui` | `ui/` | Screen enum, gestures, touch tracking, and the widget layer: `Rect`, the `Widget` trait, `KeyGrid`, and the colour `Theme`. Host-testable, no hardware. | yes |
+| `picosigner-emulator` | `emulator/` | Desktop harness. Runs the **real** state machine and renderer under SDL. | no (`std`) |
+| `quircs-nostd`, `embedded-ttf` | `quircs/`, `embedded-ttf/` | Vendored forks. Provenance in each `UPSTREAM.md`. | yes |
 
 Every crate has `default = ["embedded"]` and a `host` feature that fans out to
 its dependencies' `host` features. The emulator is the only `std` crate.
 
 ```
 picosigner-emulator ──┐
-                      ├──> picosigner ──> picosigner-{board,ui,qr,wallet}
+                      ├──> picosigner ──> rp2350-2inch-bsc, picosigner-{ui,qr,wallet}
 picosigner (firmware) ┘
 
-picosigner-board/examples/  ──(dev-dependency)──> picosigner
+rp2350-2inch-bsc/examples/  ──(dev-dependency)──> picosigner
 ```
 
 The hardware diagnostics (`camera`, `lcd_rgb`, `qr`, `usb`) live beside the
@@ -38,7 +38,7 @@ the library itself free of any dependency on the firmware. Run one with
 ## The seam that matters
 
 The firmware and the emulator run the same code. What separates them is a small
-set of traits in `picosigner-board`:
+set of traits in `rp2350-2inch-bsc`:
 
 - `CryptoEntropy` — the RP2350 TRNG on device, `getrandom` in the emulator, a
   fixture in tests.
@@ -103,7 +103,7 @@ text on a background it cannot be read against.
 
 ## Adding a screen
 
-1. Add a variant to `Screen` in `picosigner-ui/src/lib.rs`.
+1. Add a variant to `Screen` in `ui/src/lib.rs`.
 2. Add state to `AppState` (`picosigner/src/app.rs`) and the methods that
    transition into and out of it.
 3. Declare its geometry in `picosigner/src/layout.rs` — a `MenuList`, a
@@ -113,7 +113,7 @@ text on a background it cannot be read against.
    layout definitions the drawing uses. Never restate a coordinate.
 6. Handle its actions in `dispatch` (`picosigner/src/dispatch.rs`). This is
    shared by firmware and emulator; there is no second copy to update.
-7. Add a scene in `picosigner-emulator/src/scenes.rs` so it is covered by the
+7. Add a scene in `emulator/src/scenes.rs` so it is covered by the
    golden-image tests, then `just bless`.
 
 > **Known friction.** A screen is still named in several matches — its heading,
@@ -136,7 +136,7 @@ Static RAM is the binding constraint, not flash (849 KiB of 16 MiB used).
 Two rules follow:
 
 - **One full-screen buffer, ever.** The 153,600-byte framebuffer is shared
-  between the UI and the camera through `ResourceArena` in `picosigner-board`.
+  between the UI and the camera through `ResourceArena` in `rp2350-2inch-bsc`.
   `claim()` hands out a single `ArenaLease` whose `Drop` releases it, and the
   lease borrows the arena, so the compiler prevents the UI and a DMA target from
   holding it simultaneously. Never allocate a second full-screen buffer.

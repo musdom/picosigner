@@ -7,7 +7,7 @@ rust-version = "1.88"
 [features]
 default = ["embedded"]
 embedded = [
-    "picosigner-board/embedded",
+    "rp2350-2inch-bsc/embedded",
     "picosigner-ui/embedded",
     "picosigner-qr/embedded",
     "picosigner-wallet/embedded",
@@ -21,7 +21,7 @@ embedded = [
     "dep:usbd-serial",
 ]
 host = [
-    "picosigner-board/host",
+    "rp2350-2inch-bsc/host",
     "picosigner-ui/host",
     "picosigner-qr/host",
     "picosigner-wallet/host",
@@ -29,10 +29,10 @@ host = [
 debug = ["picosigner-wallet/debug"]
 
 [dependencies]
-picosigner-board = { path = "../picosigner-board", default-features = false }
-picosigner-ui = { path = "../picosigner-ui", default-features = false }
-picosigner-qr = { path = "../picosigner-qr", default-features = false }
-picosigner-wallet = { path = "../picosigner-wallet", default-features = false }
+rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false }
+picosigner-ui = { path = "../ui", default-features = false }
+picosigner-qr = { path = "../qr", default-features = false }
+picosigner-wallet = { path = "../wallet", default-features = false }
 embedded-graphics = "0.8.1"
 embedded-ttf = { path = "../embedded-ttf" }
 embedded-alloc = { version = "0.7.0", default-features = false, features = ["llff"], optional = true }

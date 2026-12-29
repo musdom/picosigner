@@ -6,7 +6,7 @@ Implementation notes for people modifying picosigner. See the top-level
 ## Workspace layout
 
 The repository root is a virtual Cargo workspace. The `picosigner` firmware,
-`picosigner-board`, `picosigner-ui`, `picosigner-qr`, `picosigner-wallet`, the
+`rp2350-2inch-bsc`, `picosigner-ui`, `picosigner-qr`, `picosigner-wallet`, the
 local `embedded-ttf` and `quircs` forks, and the desktop emulator are sibling
 crates. Their default features target the embedded build; host-test-only
 helpers use the `host` feature. Fork provenance and local changes are recorded
@@ -14,7 +14,7 @@ in each fork's `UPSTREAM.md`.
 
 The old `lcd_dma` example is intentionally removed: its framebuffer transfer
 path still corrupts the display. The LCD, camera, QR, and USB diagnostics live
-in `picosigner-board/examples/` and use the shared libraries; they are retained
+in `rp2350-2inch-bsc/examples/` and use the shared libraries; they are retained
 only as hardware diagnostics and are not compatibility interfaces for the old
 driver modules. They reach `picosigner` for its panic handler, heap, and (for
 `qr`) fonts and overlay through a dev-dependency, which keeps them beside the
@@ -39,7 +39,7 @@ serial number so picotool can discover it and track it across reboot. USB is
 polled in the main, camera wait, scan, and signed-export loops, and during debug
 writes. Blocking derivation or a stalled application can delay reset requests.
 
-`DeviceSettings` and `SettingsStore` live in `picosigner-board/src/settings.rs`.
+`DeviceSettings` and `SettingsStore` live in `rp2350-2inch-bsc/src/settings.rs`.
 The firmware stores a versioned, checksummed record with a final commit marker
 in the 4 KiB sector immediately preceding the unchanged 64 KiB wallet region
 (offset `0x00fef000`). The linker excludes all 68 KiB from application Flash.
@@ -104,13 +104,13 @@ entropy but can never replace the platform source. Imported 12/24-word seeds
 use the on-screen keyboard or a SeedQR fixture. Newly created wallets show the
 same mandatory backup screen as the device. Hold the left mouse button for
 about 600 ms to confirm security-sensitive actions.
-On `SCAN PSBT`, the emulator reads `picosigner-emulator/input.psbt` as either
+On `SCAN PSBT`, the emulator reads `emulator/input.psbt` as either
 raw PSBT bytes or Base64 text. After review and hold-to-sign it writes raw PSBT
-bytes atomically to `picosigner-emulator/signed.psbt` and shows the real
+bytes atomically to `emulator/signed.psbt` and shows the real
 animated BBQr export view.
 
 Wallets remain session-only until `SAVE WALLET` is selected. Up to eight
-wallets can be persisted in `picosigner-emulator/wallet-state.bin`, including
+wallets can be persisted in `emulator/wallet-state.bin`, including
 descriptor caches; deleting a saved wallet requires a hold confirmation. Pass `--seedqr PATH`
 to select the raw Standard or Compact SeedQR payload used by the emulator's
 scanner action.
@@ -197,7 +197,7 @@ rather than pulled from a crate because each is a single known size, which
 avoids a general encoder's tables and allocation.
 
 The finder, alignment, timing, and module-indexing routines they share live in
-`picosigner-qr/src/matrix.rs`, parameterised by symbol side. They were once
+`qr/src/matrix.rs`, parameterised by symbol side. They were once
 copied per encoder, so a fix to one silently missed the others. The encoders are
 cross-checked against the `qrcode` crate in this crate's tests.
 
@@ -267,4 +267,4 @@ These assignments come from
 ## Touch controller
 
 The built-in CST816D touchscreen controller uses I2C0: GPIO12 is SDA and
-GPIO13 is SCL. The driver lives in `picosigner-board/src/touch.rs`.
+GPIO13 is SCL. The driver lives in `rp2350-2inch-bsc/src/touch.rs`.

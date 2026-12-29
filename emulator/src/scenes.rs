@@ -13,9 +13,9 @@ use picosigner::{
     app::{AppError, AppState},
     ui::{draw_qr_result, render_app, Fonts, HoldAction, DISPLAY_HEIGHT, DISPLAY_WIDTH},
 };
-use picosigner_board::{SeedStore, StoredSeed, WalletStore};
 use picosigner_ui::{Navigator, Screen};
 use picosigner_wallet::{AccountType, Network, WalletSession};
+use rp2350_2inch_bsc::{SeedStore, StoredSeed, WalletStore};
 
 use crate::{FileSeedStore, OsEntropy};
 
@@ -77,12 +77,12 @@ pub fn all(scratch: &Path) -> Result<Vec<Scene>, String> {
     let mut store = FileSeedStore::new(store_path.clone());
 
     // A wallet backed by a known mnemonic keeps the screenshots reproducible.
-    let seed = StoredSeed::from_entropy(&[0u8; 16], picosigner_board::Network::Signet, false)
+    let seed = StoredSeed::from_entropy(&[0u8; 16], rp2350_2inch_bsc::Network::Signet, false)
         .expect("valid entropy");
     store.store(seed).map_err(|error| format!("{error:?}"))?;
     let id = store
         .insert_wallet(seed)
-        .unwrap_or(picosigner_board::WalletId(0));
+        .unwrap_or(rp2350_2inch_bsc::WalletId(0));
 
     let empty_path = scratch.join("empty-shot-state.bin");
     let _ = std::fs::remove_file(&empty_path);
@@ -156,9 +156,9 @@ pub fn all(scratch: &Path) -> Result<Vec<Scene>, String> {
     // Exercise both pages of the maximum-size wallet catalog.
     for value in 1u8..8 {
         let network = match value % 3 {
-            0 => picosigner_board::Network::Mainnet,
-            1 => picosigner_board::Network::Signet,
-            _ => picosigner_board::Network::Testnet4,
+            0 => rp2350_2inch_bsc::Network::Mainnet,
+            1 => rp2350_2inch_bsc::Network::Signet,
+            _ => rp2350_2inch_bsc::Network::Testnet4,
         };
         let wallet = StoredSeed::from_entropy(&[value; 16], network, false)
             .expect("valid screenshot entropy");
@@ -330,7 +330,7 @@ pub fn all(scratch: &Path) -> Result<Vec<Scene>, String> {
             .map_err(|error| format!("{error:?}"))?;
         let mut seed = StoredSeed::from_entropy(
             wallet.entropy().as_bytes(),
-            picosigner_board::Network::Signet,
+            rp2350_2inch_bsc::Network::Signet,
             false,
         )
         .expect("valid scene entropy");

@@ -20,15 +20,15 @@ use picosigner::{
         QR_RESULT_CANCEL_BUTTON, QR_RESULT_CONFIRM_BUTTON, SCAN_CANCEL_BUTTON, SCAN_ZOOM_BUTTON,
     },
 };
-use picosigner_board::{
+use picosigner_qr::{CameraScanViews, QuircDecoder, Rgb565View, CAMERA_QR_PAYLOAD_CAPACITY};
+use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
+use rp2350_2inch_bsc::{
     CameraExposure, Cst816d, Orientation, Ov5640, SensorZoom, WaveshareLcd, CAMERA_SCAN_HEIGHT,
     CAMERA_SCAN_WIDTH,
 };
-use picosigner_qr::{CameraScanViews, QuircDecoder, Rgb565View, CAMERA_QR_PAYLOAD_CAPACITY};
-use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
 use rp235x_hal as hal;
 
-use picosigner_board::framebuffer::{
+use rp2350_2inch_bsc::framebuffer::{
     camera_pixels, frame_mut, prepare_camera_preview, CameraDmaTarget, LcdSource, PortraitFrame,
     CAMERA_PIXELS,
 };
@@ -258,8 +258,8 @@ fn main() -> ! {
             let pixels = unsafe { core::slice::from_raw_parts(camera_pixels(), CAMERA_PIXELS) };
             if let Ok(view) = Rgb565View::<CAMERA_SCAN_WIDTH, CAMERA_SCAN_HEIGHT>::new(
                 pixels,
-                picosigner_board::DISPLAY_WIDTH,
-                picosigner_board::DISPLAY_HEIGHT,
+                rp2350_2inch_bsc::DISPLAY_WIDTH,
+                rp2350_2inch_bsc::DISPLAY_HEIGHT,
                 centered_zoom,
             ) {
                 if let Ok((Some(payload), _)) =

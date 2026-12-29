@@ -1,5 +1,5 @@
 [package]
-name = "picosigner-board"
+name = "rp2350-2inch-bsc"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
@@ -32,8 +32,8 @@ embedded-graphics = "0.8.1"
 embedded-hal = "1.0.0"
 fugit = "0.3.7"
 heapless = "0.9.4"
-picosigner-qr = { path = "../picosigner-qr", default-features = false, features = ["embedded"] }
-picosigner-ui = { path = "../picosigner-ui", default-features = false, features = ["embedded"] }
+picosigner-qr = { path = "../qr", default-features = false, features = ["embedded"] }
+picosigner-ui = { path = "../ui", default-features = false, features = ["embedded"] }
 pio = "0.3.0"
 rp235x-hal = { version = "0.4.0", features = ["binary-info", "critical-section-impl", "rt"] }
 usb-device = "0.3.3"

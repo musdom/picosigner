@@ -3,7 +3,7 @@ embedded := "thumbv8m.main-none-eabihf"
 
 # Library crates that build for the host. The `picosigner` binaries are
 # embedded-only, so host runs go through the library and the emulator.
-host_libs := "-p picosigner -p picosigner-ui -p picosigner-qr -p picosigner-wallet -p picosigner-board -p quircs-nostd -p embedded-ttf"
+host_libs := "-p picosigner -p picosigner-ui -p picosigner-qr -p picosigner-wallet -p rp2350-2inch-bsc -p quircs-nostd -p embedded-ttf"
 
 flash mode="":
     cargo run --release --bin picosigner {{ if mode == "debug" { "--features debug" } else { "" } }}
@@ -18,7 +18,7 @@ test: fmt-check lint test-host check-embedded
 
 # Host unit tests, plus the emulator's integration and golden-image tests.
 # `--lib` keeps this to library code: the firmware binary and the hardware
-# diagnostics in picosigner-board/examples only build for the board, and
+# diagnostics in rp2350-2inch-bsc/examples only build for the board, and
 # `check-embedded` covers those.
 test-host:
     cargo test --target {{ host }} --no-default-features --features host {{ host_libs }} --lib
@@ -35,12 +35,12 @@ screenshots out="screenshots":
 # The firmware and every hardware diagnostic must still build for the board.
 check-embedded:
     cargo check --target {{ embedded }} --bins
-    cargo check --target {{ embedded }} -p picosigner-board --examples
+    cargo check --target {{ embedded }} -p rp2350-2inch-bsc --examples
 
 # Run a hardware diagnostic on a board in BOOTSEL mode.
 # Examples: camera, lcd_rgb, qr, usb.
 diagnostic name:
-    cargo run --release -p picosigner-board --example {{ name }}
+    cargo run --release -p rp2350-2inch-bsc --example {{ name }}
 
 fmt:
     cargo fmt --all
@@ -59,7 +59,7 @@ fmt-check:
 lint:
     cargo clippy --no-deps --target {{ host }} -p picosigner-emulator -- -D warnings
     cargo clippy --no-deps --target {{ host }} --no-default-features --features host -p picosigner-ui -- -D warnings
-    -cargo clippy --no-deps --target {{ host }} --no-default-features --features host -p picosigner -p picosigner-wallet -p picosigner-qr -p picosigner-board -p embedded-ttf
+    -cargo clippy --no-deps --target {{ host }} --no-default-features --features host -p picosigner -p picosigner-wallet -p picosigner-qr -p rp2350-2inch-bsc -p embedded-ttf
 
 # Static RAM and flash use of the release firmware, against the budget in
 # conteng/stage2-refactor.md. `bss` must not grow.

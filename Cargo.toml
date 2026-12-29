@@ -2,11 +2,11 @@
 members = [
     "embedded-ttf",
     "picosigner",
-    "picosigner-board",
-    "picosigner-ui",
-    "picosigner-qr",
-    "picosigner-wallet",
-    "picosigner-emulator",
+    "rp2350-2inch-bsc",
+    "ui",
+    "qr",
+    "wallet",
+    "emulator",
     "quircs",
 ]
 default-members = ["picosigner"]

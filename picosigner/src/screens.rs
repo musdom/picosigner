@@ -139,9 +139,9 @@ where
         let row_top = WALLET_LIST_TOP + visible_index as i32 * WALLET_LIST_ROW_HEIGHT;
         let identity_top = row_top + (WALLET_LIST_ROW_HEIGHT - 24) / 2;
         let network = match wallet.network {
-            picosigner_board::Network::Mainnet => Network::Mainnet,
-            picosigner_board::Network::Testnet4 => Network::Testnet4,
-            picosigner_board::Network::Signet => Network::Signet,
+            rp2350_2inch_bsc::Network::Mainnet => Network::Mainnet,
+            rp2350_2inch_bsc::Network::Testnet4 => Network::Testnet4,
+            rp2350_2inch_bsc::Network::Signet => Network::Signet,
         };
         draw_wallet_identity(
             target,

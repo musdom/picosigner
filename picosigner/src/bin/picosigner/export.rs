@@ -1,11 +1,11 @@
 use embedded_hal::{delay::DelayNs, i2c::I2c, pwm::SetDutyCycle};
 use picosigner::app::AppState;
 use picosigner::ui::{in_button, Fonts, DESCRIPTOR_BACK_BUTTON};
-use picosigner_board::{Cst816d, WaveshareLcd};
 use picosigner_qr::BbqrExport;
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
+use rp2350_2inch_bsc::{Cst816d, WaveshareLcd};
 
-use picosigner_board::framebuffer::frame_mut;
+use rp2350_2inch_bsc::framebuffer::frame_mut;
 
 use super::{
     qr_views::{draw_signed_psbt_qr, render_signed_export_error},

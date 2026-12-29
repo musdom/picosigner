@@ -42,7 +42,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: golden-actual
-          path: picosigner-emulator/tests/golden/*.actual.png
+          path: emulator/tests/golden/*.actual.png
           if-no-files-found: ignore
 
   size:

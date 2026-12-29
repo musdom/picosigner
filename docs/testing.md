@@ -19,10 +19,10 @@ Requires `libsdl2-dev` and the `thumbv8m.main-none-eabihf` target.
 
 Every application screen is rendered through the real `AppState` and the real
 renderer, then compared byte-for-byte against a committed baseline in
-`picosigner-emulator/tests/golden/`. Any change to layout, colour, or copy fails
+`emulator/tests/golden/`. Any change to layout, colour, or copy fails
 the test. This is what makes UI refactoring safe.
 
-The scenes live in `picosigner-emulator/src/scenes.rs` and are shared with the
+The scenes live in `emulator/src/scenes.rs` and are shared with the
 `screenshots` example, so what you review offline is exactly what CI checks.
 
 When a screen changes on purpose:
@@ -47,7 +47,7 @@ PNGs at 1x purely so they are reviewable in a diff.
 Scenes must not depend on the clock, RNG, or files outside `fixtures/`. A test
 renders the whole set twice and compares, so accidental nondeterminism fails
 immediately. The review screens use the committed
-`picosigner-emulator/fixtures/review.psbt`, not the gitignored runtime
+`emulator/fixtures/review.psbt`, not the gitignored runtime
 `input.psbt`.
 
 ## What tests cannot catch
@@ -124,7 +124,7 @@ the preview may look darker than before.
 Compare with `CameraExposure::General` by changing `PSBT_EXPOSURE` in
 `picosigner/src/bin/picosigner/main.rs`, rebuilding, and flashing with
 `just flash`. For the standalone QR diagnostic, change `QR_EXPOSURE` in
-`picosigner-board/examples/qr.rs` and run `just diagnostic qr`.
+`rp2350-2inch-bsc/examples/qr.rs` and run `just diagnostic qr`.
 
 Use the same test PSBT, QR size, animation speed, camera position, and zoom
 for each profile. Repeat scans at low, medium, and high screen brightness,

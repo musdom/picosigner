@@ -102,7 +102,7 @@ golden-image UI tests, and an embedded build of every binary. It needs
 `libsdl2-dev` (see below) and the `thumbv8m.main-none-eabihf` target.
 
 Every application screen is rendered and compared against a committed baseline
-in `picosigner-emulator/tests/golden/`, so any change to layout, colour, or copy
+in `emulator/tests/golden/`, so any change to layout, colour, or copy
 shows up as a failing test rather than as a surprise on the device. When a
 screen changes on purpose:
 

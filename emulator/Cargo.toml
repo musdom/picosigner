@@ -11,10 +11,10 @@ embedded-graphics-simulator = "0.8.0"
 getrandom = "0.2.17"
 heapless = "0.9.4"
 picosigner = { path = "../picosigner", default-features = false, features = ["host"] }
-picosigner-board = { path = "../picosigner-board", default-features = false, features = ["host"] }
-picosigner-qr = { path = "../picosigner-qr", default-features = false, features = ["host"] }
-picosigner-ui = { path = "../picosigner-ui", default-features = false, features = ["host"] }
-picosigner-wallet = { path = "../picosigner-wallet", default-features = false, features = ["host"] }
+rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false, features = ["host"] }
+picosigner-qr = { path = "../qr", default-features = false, features = ["host"] }
+picosigner-ui = { path = "../ui", default-features = false, features = ["host"] }
+picosigner-wallet = { path = "../wallet", default-features = false, features = ["host"] }
 
 [dev-dependencies]
 quircs = { package = "quircs-nostd", path = "../quircs" }

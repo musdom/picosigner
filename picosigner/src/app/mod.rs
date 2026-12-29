@@ -10,17 +10,17 @@ mod frost;
 mod mnemonic;
 
 use alloc::vec::Vec;
-use picosigner_board::{
-    CryptoEntropy, StoredSeed as BoardSeed, WalletCatalog, WalletId, WalletStore,
-    WalletStoreErrorKind, MAX_DESCRIPTOR_BYTES,
-};
-use picosigner_board::{DeviceSettings, SettingsStore};
 use picosigner_ui::{Navigator, Screen};
 use picosigner_wallet::{
     account_type_from_descriptor, AccountType, EntropyMixer, EntropySource, FrostShareBackup,
     Network, PsbtReview, SignedPsbt, StrictSigningPolicy, WalletError, WalletKind, WalletSecret,
     WalletSession,
 };
+use rp2350_2inch_bsc::{
+    CryptoEntropy, StoredSeed as BoardSeed, WalletCatalog, WalletId, WalletStore,
+    WalletStoreErrorKind, MAX_DESCRIPTOR_BYTES,
+};
+use rp2350_2inch_bsc::{DeviceSettings, SettingsStore};
 use zeroize::Zeroize;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1058,19 +1058,19 @@ impl AppState {
     }
 }
 
-fn wallet_network(value: picosigner_board::Network) -> Network {
+fn wallet_network(value: rp2350_2inch_bsc::Network) -> Network {
     match value {
-        picosigner_board::Network::Mainnet => Network::Mainnet,
-        picosigner_board::Network::Testnet4 => Network::Testnet4,
-        picosigner_board::Network::Signet => Network::Signet,
+        rp2350_2inch_bsc::Network::Mainnet => Network::Mainnet,
+        rp2350_2inch_bsc::Network::Testnet4 => Network::Testnet4,
+        rp2350_2inch_bsc::Network::Signet => Network::Signet,
     }
 }
 
-fn board_network(value: Network) -> picosigner_board::Network {
+fn board_network(value: Network) -> rp2350_2inch_bsc::Network {
     match value {
-        Network::Mainnet => picosigner_board::Network::Mainnet,
-        Network::Testnet4 => picosigner_board::Network::Testnet4,
-        Network::Signet => picosigner_board::Network::Signet,
+        Network::Mainnet => rp2350_2inch_bsc::Network::Mainnet,
+        Network::Testnet4 => rp2350_2inch_bsc::Network::Testnet4,
+        Network::Signet => rp2350_2inch_bsc::Network::Signet,
     }
 }
 
@@ -1130,12 +1130,12 @@ mod tests {
     }
 
     struct Store(Option<BoardSeed>);
-    impl picosigner_board::SettingsStore for Store {
+    impl rp2350_2inch_bsc::SettingsStore for Store {
         type SettingsError = ();
-        fn load_settings(&mut self) -> Result<picosigner_board::DeviceSettings, ()> {
+        fn load_settings(&mut self) -> Result<rp2350_2inch_bsc::DeviceSettings, ()> {
             Ok(Default::default())
         }
-        fn save_settings(&mut self, _: picosigner_board::DeviceSettings) -> Result<(), ()> {
+        fn save_settings(&mut self, _: rp2350_2inch_bsc::DeviceSettings) -> Result<(), ()> {
             Ok(())
         }
     }
@@ -1144,7 +1144,7 @@ mod tests {
         fn catalog(&mut self) -> Result<WalletCatalog, Self::Error> {
             let mut catalog = WalletCatalog::empty();
             if let Some(seed) = self.0 {
-                catalog.push(picosigner_board::WalletMetadata {
+                catalog.push(rp2350_2inch_bsc::WalletMetadata {
                     id: WalletId(0),
                     fingerprint: (seed.fingerprint != [0; 4]).then_some(seed.fingerprint),
                     network: seed.network,
@@ -1376,7 +1376,7 @@ mod tests {
     fn persisted_seed_loads_into_home_only_after_backup() {
         let mut store = Store(Some(BoardSeed::new(
             [0; 16],
-            picosigner_board::Network::Mainnet,
+            rp2350_2inch_bsc::Network::Mainnet,
             false,
         )));
         let mut app = AppState::new(Network::Signet);
@@ -1531,7 +1531,7 @@ mod tests {
             app.pending_psbt = Some(alloc::vec![0xab; 64]);
             app.pending_stored = Some((
                 WalletId(0),
-                BoardSeed::from_entropy(&[7u8; 16], picosigner_board::Network::Signet, false)
+                BoardSeed::from_entropy(&[7u8; 16], rp2350_2inch_bsc::Network::Signet, false)
                     .expect("valid entropy"),
             ));
 
