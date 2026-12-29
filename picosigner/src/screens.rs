@@ -5,8 +5,8 @@
 //! geometry comes from [`crate::layout`], which the hit-tests read too, so a
 //! control is touchable exactly where it is drawn.
 
+use crate::alloc::string::ToString;
 use core::convert::Infallible;
-
 use embedded_graphics::{
     pixelcolor::Rgb565,
     prelude::{DrawTarget, Drawable, Point, Primitive},
@@ -268,7 +268,7 @@ where
             let label = alloc::format!("{:>2}. {}", position + 1, word);
             Text::new(
                 &label,
-                small_text_point(4 + column as i32 * 120, 47 + row as i32 * 17),
+                small_text_point(4 + column * 120, 47 + row as i32 * 17),
                 fonts.small(palette::TEXT),
             )
             .draw(target)
@@ -419,7 +419,7 @@ fn draw_review<D>(
     .unwrap();
     let fee = match review.fee_sat {
         Some(value) => alloc::format!("Fee: {value} sats"),
-        None => alloc::format!("Fee: unavailable"),
+        None => "Fee: unavailable".to_string(),
     };
     Text::new(
         &fee,

@@ -150,7 +150,7 @@ pub fn action_at(screen: Screen, x: u16, y: u16) -> Option<HoldAction> {
             Some(HoldAction::FrostEnterShare)
         }
         Screen::FrostThreshold | Screen::FrostShareIndex => Some(HoldAction::SwipeBack),
-        Screen::MnemonicEntry | Screen::FrostMnemonicEntry if x < 120 && y >= 50 && y < 154 => {
+        Screen::MnemonicEntry | Screen::FrostMnemonicEntry if x < 120 && (50..154).contains(&y) => {
             let relative_y = y - 50;
             let row = relative_y / 36;
             if row < 3 && relative_y % 36 < 32 {
