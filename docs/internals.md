@@ -57,8 +57,11 @@ the top-level artifact at
 `target/thumbv8m.main-none-eabihf/release/picosigner`; files under `release/deps`
 are intermediate Cargo artifacts and can be only 7 KiB.
 
-The `picosigner` binary initializes the clocks, LCD SPI pins, reset, and
-backlight, then draws a visible boot screen without allocating a framebuffer.
+The `picosigner` binary initializes the clocks and LCD through the shared
+`init_display!` bring-up macro in `picosigner/src/display.rs`, then draws a
+visible boot screen without allocating a framebuffer. The panic handler and LCD
+hardware diagnostics use the same macro, so display pin mapping, SPI mode, and
+panel init sequence stay profile-aware and cannot silently drift apart.
 
 ### RP2350 overclock experiment
 
@@ -150,9 +153,9 @@ without first running an unnecessary empty-passphrase BIP39 derivation.
 ## Hardware diagnostics
 
 `usb` is a USB CDC serial echo example based on `rp2350/src/bin/usb.rs`.
-It uppercases received ASCII. `lcd_rgb` initializes the onboard LCD from the
-Waveshare C register sequence and uses `embedded-graphics` to fill the display
-red, green, and blue at one-second intervals.
+It uppercases received ASCII. `lcd_rgb` brings up the panel through the shared
+profile-aware `init_display!` path and uses `embedded-graphics` to fill the
+display red, green, and blue at one-second intervals.
 
 `camera` configures the onboard OV5640 for 240 x 320 RGB565 output, captures
 frames from its parallel DVP bus using PIO0 and DMA channel 0, and writes them
