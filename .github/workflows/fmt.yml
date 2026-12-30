@@ -1,0 +1,12 @@
+name: TOML formatting
+
+on: [push, pull_request]
+
+jobs:
+  taplo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install taplo-cli --locked
+      - run: taplo fmt --check
