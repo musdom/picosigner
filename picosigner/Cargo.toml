@@ -20,7 +20,6 @@ embedded = [
   "dep:rp-binary-info",
   "dep:rp235x-hal",
   "dep:usb-device",
-  "dep:usbd-serial",
 ]
 host = [
   "rp2350-bsc/host",
@@ -28,7 +27,7 @@ host = [
   "picosigner-qr/host",
   "picosigner-wallet/host",
 ]
-debug = ["picosigner-wallet/debug"]
+debug = ["picosigner-wallet/debug", "usbd-serial"]
 
 [dependencies]
 rp2350-bsc = { path = "../rp2350-bsc", default-features = false }

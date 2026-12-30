@@ -1,3 +1,21 @@
+//! This is the main entry point for the PicoSigner application.
+//! It initializes the hardware, sets up the display, touch input, camera, and USB interfaces,
+//! and enters the main event loop to handle user interactions and QR code scanning.
+//!
+//! It must be run on a RP2350-based board with the appropriate hardware configuration (e.g., Waveshare LCD, OV5640 camera, touch controller).
+//!
+//! ## Run
+//!
+//! ```sh
+//! cargo run --release --target thumbv8m.main-none-eabihf
+//! ```
+//!
+//! ## Run with debug
+//!
+//! ```sh
+//! cargo check --target thumbv8m.main-none-eabihf --features debug
+//! cargo run --release --target thumbv8m.main-none-eabihf --features debug
+//! ```
 #![no_std]
 #![no_main]
 
