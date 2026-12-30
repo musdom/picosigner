@@ -5,8 +5,9 @@ edition = "2021"
 rust-version = "1.88"
 
 [features]
-default = ["embedded", "2inch"]
-# Select exactly one display profile. 2inch is the compatibility default.
+default = ["embedded"]
+# Select exactly one display profile. With no explicit profile, 2inch remains
+# the compatibility default through cfg fallbacks in the board crate.
 2inch = []
 3inch = []
 embedded = [

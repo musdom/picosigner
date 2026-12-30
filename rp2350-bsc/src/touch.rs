@@ -2,19 +2,19 @@
 
 use embedded_hal::i2c::I2c;
 
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const ADDRESS: u8 = 0x15;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const FINGER_NUM: u8 = 0x02;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const CHIP_ID: u8 = 0xa7;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const IRQ_PULSE_WIDTH: u8 = 0xed;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const NORMAL_SCAN_PERIOD: u8 = 0xee;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const IRQ_CONTROL: u8 = 0xfa;
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 const DISABLE_AUTO_SLEEP: u8 = 0xfe;
 
 /// CST816D touch event flag reported in register `0x03` bits `[7:6]`.
@@ -40,12 +40,12 @@ pub struct TouchPoint {
     pub y: u16,
 }
 
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 pub struct Cst816d<I2C> {
     i2c: I2C,
 }
 
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 impl<I2C> Cst816d<I2C>
 where
     I2C: I2c,

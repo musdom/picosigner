@@ -22,7 +22,7 @@ use picosigner::{
 };
 use picosigner_qr::{CameraScanViews, Luma8View, QuircDecoder, CAMERA_QR_PAYLOAD_CAPACITY};
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 use rp2350_bsc::Cst816d;
 #[cfg(feature = "3inch")]
 use rp2350_bsc::Ft6336u;
@@ -80,7 +80,7 @@ trait TouchPoller {
     fn poll_point(&mut self) -> Option<TouchPoint>;
 }
 
-#[cfg(feature = "2inch")]
+#[cfg(not(feature = "3inch"))]
 impl<I2C: embedded_hal::i2c::I2c> TouchPoller for Cst816d<I2C> {
     fn poll_point(&mut self) -> Option<TouchPoint> {
         self.point().ok().flatten()

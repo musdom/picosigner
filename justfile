@@ -14,13 +14,15 @@ emulate *args:
 # Everything CI runs. Use this before pushing.
 default: test
 
-# With no argument, test both display profiles. An explicit profile runs only
-# that profile.
+# With no argument, run full CI parity on the default embedded profile and
+# host-only coverage for 3inch (embedded 3inch is intentionally rejected until
+# framebuffer/SRAM redesign).
 test profile="":
     @case "{{ profile }}" in \
-      "") just test-profile 2inch; just test-profile 3inch ;; \
-      2inch|3inch) just test-profile {{ profile }} ;; \
-      *) echo "unknown profile: {{ profile }} (use 2inch or 3inch)" >&2; exit 2 ;; \
+      "") just test-profile default; just test-host 3inch ;; \
+      default|2inch) just test-profile {{ profile }} ;; \
+      3inch) just test-host 3inch ;; \
+      *) echo "unknown profile: {{ profile }} (use default, 2inch, or 3inch)" >&2; exit 2 ;; \
     esac
 
 test-profile profile:
@@ -33,8 +35,12 @@ test-profile profile:
 # `--lib` keeps this to library code: the firmware binary and the hardware
 # diagnostics in rp2350-bsc/examples only build for the board, and
 # `check-embedded` covers those.
-test-host profile="2inch":
-    cargo test --target {{ host }} --no-default-features --features "host,{{ profile }}" {{ host_libs }} --lib
+test-host profile="default":
+    @case "{{ profile }}" in \
+      default) cargo test --target {{ host }} --no-default-features --features "host" {{ host_libs }} --lib ;; \
+      2inch|3inch) cargo test --target {{ host }} --no-default-features --features "host,{{ profile }}" {{ host_libs }} --lib ;; \
+      *) echo "unknown profile: {{ profile }} (use default, 2inch, or 3inch)" >&2; exit 2 ;; \
+    esac
     cargo test --target {{ host }} -p picosigner-emulator
 
 # Re-render every golden baseline. Review the diff before committing.
@@ -46,9 +52,14 @@ screenshots out="screenshots":
     cargo run --target {{ host }} -p picosigner-emulator --example screenshots -- "{{ out }}"
 
 # The firmware and every hardware diagnostic must still build for the board.
-check-embedded profile="2inch":
-    cargo check --target {{ embedded }} --no-default-features --features "embedded,{{ profile }}" --bins
-    cargo check --target {{ embedded }} --no-default-features --features "embedded,{{ profile }}" -p rp2350-bsc --examples
+check-embedded profile="default":
+    @case "{{ profile }}" in \
+      default) cargo check --target {{ embedded }} --no-default-features --features "embedded" --bins; \
+               cargo check --target {{ embedded }} --no-default-features --features "embedded" -p rp2350-bsc --examples ;; \
+      2inch|3inch) cargo check --target {{ embedded }} --no-default-features --features "embedded,{{ profile }}" --bins; \
+                   cargo check --target {{ embedded }} --no-default-features --features "embedded,{{ profile }}" -p rp2350-bsc --examples ;; \
+      *) echo "unknown profile: {{ profile }} (use default, 2inch, or 3inch)" >&2; exit 2 ;; \
+    esac
 
 # Run a hardware diagnostic on a board in BOOTSEL mode.
 # Examples: camera, lcd_rgb, qr, usb.
