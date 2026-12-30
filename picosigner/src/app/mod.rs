@@ -16,11 +16,11 @@ use picosigner_wallet::{
     Network, PsbtReview, SignedPsbt, StrictSigningPolicy, WalletError, WalletKind, WalletSecret,
     WalletSession,
 };
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     CryptoEntropy, StoredSeed as BoardSeed, WalletCatalog, WalletId, WalletStore,
     WalletStoreErrorKind, MAX_DESCRIPTOR_BYTES,
 };
-use rp2350_2inch_bsc::{DeviceSettings, SettingsStore};
+use rp2350_bsc::{DeviceSettings, SettingsStore};
 use zeroize::Zeroize;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1058,19 +1058,19 @@ impl AppState {
     }
 }
 
-fn wallet_network(value: rp2350_2inch_bsc::Network) -> Network {
+fn wallet_network(value: rp2350_bsc::Network) -> Network {
     match value {
-        rp2350_2inch_bsc::Network::Mainnet => Network::Mainnet,
-        rp2350_2inch_bsc::Network::Testnet4 => Network::Testnet4,
-        rp2350_2inch_bsc::Network::Signet => Network::Signet,
+        rp2350_bsc::Network::Mainnet => Network::Mainnet,
+        rp2350_bsc::Network::Testnet4 => Network::Testnet4,
+        rp2350_bsc::Network::Signet => Network::Signet,
     }
 }
 
-fn board_network(value: Network) -> rp2350_2inch_bsc::Network {
+fn board_network(value: Network) -> rp2350_bsc::Network {
     match value {
-        Network::Mainnet => rp2350_2inch_bsc::Network::Mainnet,
-        Network::Testnet4 => rp2350_2inch_bsc::Network::Testnet4,
-        Network::Signet => rp2350_2inch_bsc::Network::Signet,
+        Network::Mainnet => rp2350_bsc::Network::Mainnet,
+        Network::Testnet4 => rp2350_bsc::Network::Testnet4,
+        Network::Signet => rp2350_bsc::Network::Signet,
     }
 }
 
@@ -1130,12 +1130,12 @@ mod tests {
     }
 
     struct Store(Option<BoardSeed>);
-    impl rp2350_2inch_bsc::SettingsStore for Store {
+    impl rp2350_bsc::SettingsStore for Store {
         type SettingsError = ();
-        fn load_settings(&mut self) -> Result<rp2350_2inch_bsc::DeviceSettings, ()> {
+        fn load_settings(&mut self) -> Result<rp2350_bsc::DeviceSettings, ()> {
             Ok(Default::default())
         }
-        fn save_settings(&mut self, _: rp2350_2inch_bsc::DeviceSettings) -> Result<(), ()> {
+        fn save_settings(&mut self, _: rp2350_bsc::DeviceSettings) -> Result<(), ()> {
             Ok(())
         }
     }
@@ -1144,7 +1144,7 @@ mod tests {
         fn catalog(&mut self) -> Result<WalletCatalog, Self::Error> {
             let mut catalog = WalletCatalog::empty();
             if let Some(seed) = self.0 {
-                catalog.push(rp2350_2inch_bsc::WalletMetadata {
+                catalog.push(rp2350_bsc::WalletMetadata {
                     id: WalletId(0),
                     fingerprint: (seed.fingerprint != [0; 4]).then_some(seed.fingerprint),
                     network: seed.network,
@@ -1376,7 +1376,7 @@ mod tests {
     fn persisted_seed_loads_into_home_only_after_backup() {
         let mut store = Store(Some(BoardSeed::new(
             [0; 16],
-            rp2350_2inch_bsc::Network::Mainnet,
+            rp2350_bsc::Network::Mainnet,
             false,
         )));
         let mut app = AppState::new(Network::Signet);
@@ -1531,7 +1531,7 @@ mod tests {
             app.pending_psbt = Some(alloc::vec![0xab; 64]);
             app.pending_stored = Some((
                 WalletId(0),
-                BoardSeed::from_entropy(&[7u8; 16], rp2350_2inch_bsc::Network::Signet, false)
+                BoardSeed::from_entropy(&[7u8; 16], rp2350_bsc::Network::Signet, false)
                     .expect("valid entropy"),
             ));
 

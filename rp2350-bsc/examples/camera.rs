@@ -12,10 +12,10 @@ use hal::{
 // Panic handler comes from the `picosigner` library, which renders the
 // panic location and message on the LCD.
 use picosigner as _;
-use rp2350_2inch_bsc::{
+use rp2350_bsc::{
     display::{Orientation, WaveshareLcd},
     ov5640::Ov5640,
-    ResourceArena, FRAMEBUFFER_BYTES,
+    ResourceArena, DISPLAY_HEIGHT, DISPLAY_WIDTH, FRAMEBUFFER_BYTES,
 };
 use rp235x_hal as hal;
 
@@ -24,8 +24,8 @@ use rp235x_hal as hal;
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 
 const XTAL_FREQ_HZ: u32 = 12_000_000;
-const WIDTH: usize = 240;
-const HEIGHT: usize = 320;
+const WIDTH: usize = DISPLAY_WIDTH;
+const HEIGHT: usize = DISPLAY_HEIGHT;
 const PIXELS: usize = WIDTH * HEIGHT;
 const ROW_BYTES: usize = WIDTH * 2;
 // Diagnostic mode: deterministic bars distinguish capture corruption from
@@ -205,21 +205,18 @@ fn main() -> ! {
     let _capture_sm = capture_sm.start();
     let camera_rx = camera_rx.transfer_size(HalfWord);
 
-    // LCD: SPI0 CLK=18, MOSI=19, DC=16, CS=17, reset=20, backlight=15.
-    let lcd_clk = pins.gpio18.into_function::<hal::gpio::FunctionSpi>();
-    let lcd_mosi = pins.gpio19.into_function::<hal::gpio::FunctionSpi>();
-    let lcd_spi = hal::spi::Spi::<_, _, _, 8>::new(pac.SPI0, (lcd_mosi, lcd_clk)).init(
-        &mut pac.RESETS,
-        clocks.peripheral_clock.freq(),
-        62_500.kHz(),
-        embedded_hal::spi::MODE_0,
+    // Keep diagnostic display bring-up in lockstep with firmware + panic path.
+    let mut display = picosigner::init_display!(
+        pac,
+        pins,
+        delay: &mut timer,
+        freq: clocks.peripheral_clock.freq(),
+        orientation: Orientation::Portrait,
     );
-    let dc = pins.gpio16.into_push_pull_output();
-    let cs = pins.gpio17.into_push_pull_output();
-    let rst = pins.gpio20.into_push_pull_output();
+    #[cfg(not(feature = "3inch"))]
     let mut backlight = pins.gpio15.into_push_pull_output();
-    let mut display = WaveshareLcd::new(lcd_spi, dc, cs, rst);
-    display.init(&mut timer, Orientation::Portrait);
+    #[cfg(feature = "3inch")]
+    let mut backlight = pins.gpio22.into_push_pull_output();
     backlight.set_high().unwrap();
 
     let dma = pac.DMA.split(&mut pac.RESETS);

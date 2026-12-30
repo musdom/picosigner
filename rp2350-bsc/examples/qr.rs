@@ -22,12 +22,16 @@ use picosigner::{
 };
 use picosigner_qr::{CameraScanViews, Luma8View, QuircDecoder, CAMERA_QR_PAYLOAD_CAPACITY};
 use picosigner_ui::{Gesture, GestureConfig, TouchTracker, UiEvent};
-use rp2350_2inch_bsc::{
+#[cfg(not(feature = "3inch"))]
+use rp2350_bsc::Cst816d;
+#[cfg(feature = "3inch")]
+use rp2350_bsc::Ft6336u;
+use rp2350_bsc::{
     framebuffer::{
         frame_mut, luma_slot, send_frame_dma16, send_rows_dma16, stream_band_dma16,
         stream_luma_preview_dma16, CameraLumaDmaTarget, PortraitFrame,
     },
-    CameraExposure, CameraFormat, Cst816d, Orientation, Ov5640, SensorZoom, CAMERA_SCAN_HEIGHT,
+    CameraExposure, CameraFormat, Orientation, Ov5640, SensorZoom, TouchPoint, CAMERA_SCAN_HEIGHT,
     CAMERA_SCAN_WIDTH, DISPLAY_HEIGHT, DISPLAY_WIDTH,
 };
 use rp235x_hal as hal;
@@ -43,6 +47,52 @@ const QR_EXPOSURE: CameraExposure = CameraExposure::Screen;
 const BACKLIGHT_DUTY: u16 = 80;
 const SCAN_PREVIEW_ROWS: usize = 256;
 const SCAN_TOUCH_POLL_US: u32 = 10_000;
+
+#[cfg(feature = "3inch")]
+struct SharedI2c<'a, I2C> {
+    bus: &'a core::cell::RefCell<I2C>,
+}
+
+#[cfg(feature = "3inch")]
+impl<'a, I2C> SharedI2c<'a, I2C> {
+    fn new(bus: &'a core::cell::RefCell<I2C>) -> Self {
+        Self { bus }
+    }
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> embedded_hal::i2c::ErrorType for SharedI2c<'_, I2C> {
+    type Error = I2C::Error;
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> embedded_hal::i2c::I2c for SharedI2c<'_, I2C> {
+    fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [embedded_hal::i2c::Operation<'_>],
+    ) -> Result<(), I2C::Error> {
+        self.bus.borrow_mut().transaction(address, operations)
+    }
+}
+
+trait TouchPoller {
+    fn poll_point(&mut self) -> Option<TouchPoint>;
+}
+
+#[cfg(not(feature = "3inch"))]
+impl<I2C: embedded_hal::i2c::I2c> TouchPoller for Cst816d<I2C> {
+    fn poll_point(&mut self) -> Option<TouchPoint> {
+        self.point().ok().flatten()
+    }
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> TouchPoller for Ft6336u<I2C> {
+    fn poll_point(&mut self) -> Option<TouchPoint> {
+        self.point().ok().flatten()
+    }
+}
 
 fn start_luma_capture<CH, SM, RX>(
     mut sm: hal::pio::StateMachine<SM, hal::pio::Stopped>,
@@ -93,16 +143,16 @@ fn touch_irq_pending<P: hal::gpio::PinId>(
     irq_pin.is_low().unwrap_or(false)
 }
 
-fn wait_for_result_ack<I2C, E, D>(touch: &mut Cst816d<I2C>, timer: &mut hal::Timer<D>)
+fn wait_for_result_ack<Touch, D>(touch: &mut Touch, timer: &mut hal::Timer<D>)
 where
-    I2C: embedded_hal::i2c::I2c<Error = E>,
+    Touch: TouchPoller,
     D: hal::timer::TimerDevice,
 {
     let mut released = false;
     loop {
-        match touch.point() {
-            Ok(None) => released = true,
-            Ok(Some(point))
+        match touch.poll_point() {
+            None => released = true,
+            Some(point)
                 if released
                     && (in_button(point.x, point.y, QR_RESULT_CANCEL_BUTTON)
                         || in_button(point.x, point.y, QR_RESULT_CONFIRM_BUTTON)) =>
@@ -115,16 +165,16 @@ where
     }
 }
 
-fn poll_diag_touch<I2C: embedded_hal::i2c::I2c>(
-    touch: &mut Cst816d<I2C>,
+fn poll_diag_touch<Touch: TouchPoller>(
+    touch: &mut Touch,
     scan_touch_active: &mut bool,
     scan_last_touch: &mut (u16, u16),
     scan_tracker: &mut TouchTracker,
     zoom_toggled: &mut bool,
     reset_decoder: &mut bool,
 ) {
-    match touch.point() {
-        Ok(None) if *scan_touch_active => {
+    match touch.poll_point() {
+        None if *scan_touch_active => {
             *scan_touch_active = false;
             if let Some(event) = scan_tracker.event(UiEvent::TouchUp {
                 x: scan_last_touch.0,
@@ -141,8 +191,8 @@ fn poll_diag_touch<I2C: embedded_hal::i2c::I2c>(
                 }
             }
         }
-        Ok(None) => {}
-        Ok(Some(point)) if !*scan_touch_active => {
+        None => {}
+        Some(point) if !*scan_touch_active => {
             *scan_touch_active = true;
             *scan_last_touch = (point.x, point.y);
             let _ = scan_tracker.event(UiEvent::TouchDown {
@@ -150,8 +200,7 @@ fn poll_diag_touch<I2C: embedded_hal::i2c::I2c>(
                 y: point.y,
             });
         }
-        Ok(Some(point)) => *scan_last_touch = (point.x, point.y),
-        _ => {}
+        Some(point) => *scan_last_touch = (point.x, point.y),
     }
 }
 
@@ -182,12 +231,26 @@ fn main() -> ! {
     );
 
     let mut pwm_slices = hal::pwm::Slices::new(pac.PWM, &mut pac.RESETS);
-    let backlight_pwm = &mut pwm_slices.pwm7;
-    backlight_pwm.set_div_int(1);
-    backlight_pwm.set_top(BACKLIGHT_DUTY);
-    backlight_pwm.enable();
-    let backlight = &mut backlight_pwm.channel_b;
-    backlight.output_to(pins.gpio15);
+    #[cfg(not(feature = "3inch"))]
+    let backlight = {
+        let backlight_pwm = &mut pwm_slices.pwm7;
+        backlight_pwm.set_div_int(1);
+        backlight_pwm.set_top(BACKLIGHT_DUTY);
+        backlight_pwm.enable();
+        let backlight = &mut backlight_pwm.channel_b;
+        backlight.output_to(pins.gpio15);
+        backlight
+    };
+    #[cfg(feature = "3inch")]
+    let backlight = {
+        let backlight_pwm = &mut pwm_slices.pwm3;
+        backlight_pwm.set_div_int(1);
+        backlight_pwm.set_top(BACKLIGHT_DUTY);
+        backlight_pwm.enable();
+        let backlight = &mut backlight_pwm.channel_a;
+        backlight.output_to(pins.gpio22);
+        backlight
+    };
 
     let xclk_pwm = &mut pwm_slices.pwm5;
     xclk_pwm.set_div_int(1);
@@ -207,29 +270,63 @@ fn main() -> ! {
     );
     backlight.set_duty_cycle(BACKLIGHT_DUTY).unwrap();
 
+    #[cfg(not(feature = "3inch"))]
     let touch_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio12.reconfigure();
+    #[cfg(feature = "3inch")]
+    let touch_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
+        pins.gpio34.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let touch_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio13.reconfigure();
-    let touch_i2c = hal::I2C::i2c0(
-        pac.I2C0,
+    #[cfg(feature = "3inch")]
+    let touch_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
+        pins.gpio35.reconfigure();
+
+    #[cfg(not(feature = "3inch"))]
+    let mut touch = {
+        let touch_i2c = hal::I2C::i2c0(
+            pac.I2C0,
+            touch_sda,
+            touch_scl,
+            400.kHz(),
+            &mut pac.RESETS,
+            &clocks.system_clock,
+        );
+        let mut touch = Cst816d::new(touch_i2c);
+        let _ = touch.init();
+        touch
+    };
+    #[cfg(feature = "3inch")]
+    let shared_i2c = core::cell::RefCell::new(hal::I2C::i2c1(
+        pac.I2C1,
         touch_sda,
         touch_scl,
         400.kHz(),
         &mut pac.RESETS,
         &clocks.system_clock,
-    );
-    let mut touch = Cst816d::new(touch_i2c);
-    let _ = touch.init();
+    ));
+    #[cfg(feature = "3inch")]
+    let mut touch = {
+        let mut touch = Ft6336u::new(SharedI2c::new(&shared_i2c));
+        let _ = touch.init();
+        touch
+    };
 
+    #[cfg(not(feature = "3inch"))]
     let mut touch_irq = pins.gpio29.into_pull_up_input();
+    #[cfg(feature = "3inch")]
+    let mut touch_irq = pins.gpio25.into_pull_up_input();
     touch_irq.set_interrupt_enabled(Interrupt::EdgeLow, true);
     touch_irq.clear_interrupt(Interrupt::EdgeLow);
 
+    #[cfg(not(feature = "3inch"))]
     let camera_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio22.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let camera_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio23.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let camera_i2c = hal::I2C::i2c1(
         pac.I2C1,
         camera_sda,
@@ -238,6 +335,9 @@ fn main() -> ! {
         &mut pac.RESETS,
         &clocks.system_clock,
     );
+    #[cfg(feature = "3inch")]
+    let mut camera = Ov5640::new(SharedI2c::new(&shared_i2c));
+    #[cfg(not(feature = "3inch"))]
     let mut camera = Ov5640::new(camera_i2c);
     camera.init(&mut timer).unwrap();
     camera.set_output_format(CameraFormat::Yuv422).unwrap();

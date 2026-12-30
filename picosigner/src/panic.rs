@@ -17,7 +17,7 @@ use embedded_graphics::{
 };
 use embedded_hal::{delay::DelayNs, digital::OutputPin};
 use fugit::RateExtU32;
-use rp2350_2inch_bsc::Orientation;
+use rp2350_bsc::Orientation;
 use rp235x_hal as hal;
 
 /// 240 px / 6 px per glyph, minus a one-glyph margin on each side.
@@ -162,10 +162,14 @@ fn panic(info: &PanicInfo) -> ! {
         orientation: Orientation::PortraitTouchAligned,
     );
 
-    // Re-light the backlight (GPIO15): Pins::new reset every pin to its
-    // default, which kills the PWM-driven backlight and leaves the panel
-    // dark even though it is rendering. Drive it as a plain push-pull high.
+    // Re-light the profile-selected backlight pin: Pins::new resets every pin
+    // to its default, which kills the PWM-driven backlight and leaves the
+    // panel dark even though it is rendering. Drive it as a plain push-pull
+    // high in the panic path.
+    #[cfg(not(feature = "3inch"))]
     let mut backlight = pins.gpio15.into_push_pull_output();
+    #[cfg(feature = "3inch")]
+    let mut backlight = pins.gpio22.into_push_pull_output();
     let _ = backlight.set_high();
     let _ = display.clear(Rgb565::BLACK);
     let style = MonoTextStyle::new(&FONT_6X10, Rgb565::RED);

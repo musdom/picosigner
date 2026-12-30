@@ -1,3 +1,21 @@
+//! This is the main entry point for the PicoSigner application.
+//! It initializes the hardware, sets up the display, touch input, camera, and USB interfaces,
+//! and enters the main event loop to handle user interactions and QR code scanning.
+//!
+//! It must be run on a RP2350-based board with the appropriate hardware configuration (e.g., Waveshare LCD, OV5640 camera, touch controller).
+//!
+//! ## Run
+//!
+//! ```sh
+//! cargo run --release --target thumbv8m.main-none-eabihf
+//! ```
+//!
+//! ## Run with debug
+//!
+//! ```sh
+//! cargo check --target thumbv8m.main-none-eabihf --features debug
+//! cargo run --release --target thumbv8m.main-none-eabihf --features debug
+//! ```
 #![no_std]
 #![no_main]
 
@@ -33,18 +51,68 @@ use picosigner_qr::{
 };
 use picosigner_ui::{Gesture, GestureConfig, Navigator, Screen, TouchTracker, UiEvent};
 use picosigner_wallet::Network;
-use rp2350_2inch_bsc::{
+#[cfg(not(feature = "3inch"))]
+use rp2350_bsc::Cst816d;
+#[cfg(feature = "3inch")]
+use rp2350_bsc::Ft6336u;
+use rp2350_bsc::{
     framebuffer::{
         frame_mut, luma_slot, send_frame_dma16, send_rows_dma16, stream_band_dma16,
         stream_luma_preview_dma16, CameraLumaDmaTarget, PortraitFrame,
     },
-    CameraExposure, CameraFormat, CoordinatedSeedStore, Cst816d, Orientation, Ov5640,
-    Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng, SensorZoom, TouchEvent,
+    CameraExposure, CameraFormat, CoordinatedSeedStore, Orientation, Ov5640,
+    Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng, SensorZoom, TouchEvent, TouchPoint,
     TransactionalSeedStore, WaveshareLcd, CAMERA_GRAY_HEIGHT, CAMERA_GRAY_WIDTH,
     CAMERA_SCAN_HEIGHT, CAMERA_SCAN_WIDTH, DISPLAY_HEIGHT, DISPLAY_WIDTH,
 };
 use rp235x_hal as hal;
 use usb_device::{class_prelude::UsbBusAllocator, prelude::*};
+
+#[cfg(feature = "3inch")]
+struct SharedI2c<'a, I2C> {
+    bus: &'a core::cell::RefCell<I2C>,
+}
+
+#[cfg(feature = "3inch")]
+impl<'a, I2C> SharedI2c<'a, I2C> {
+    fn new(bus: &'a core::cell::RefCell<I2C>) -> Self {
+        Self { bus }
+    }
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> embedded_hal::i2c::ErrorType for SharedI2c<'_, I2C> {
+    type Error = I2C::Error;
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> embedded_hal::i2c::I2c for SharedI2c<'_, I2C> {
+    fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [embedded_hal::i2c::Operation<'_>],
+    ) -> Result<(), I2C::Error> {
+        self.bus.borrow_mut().transaction(address, operations)
+    }
+}
+
+pub trait TouchPoller {
+    fn poll_point(&mut self) -> Option<TouchPoint>;
+}
+
+#[cfg(not(feature = "3inch"))]
+impl<I2C: embedded_hal::i2c::I2c> TouchPoller for Cst816d<I2C> {
+    fn poll_point(&mut self) -> Option<TouchPoint> {
+        self.point().ok().flatten()
+    }
+}
+
+#[cfg(feature = "3inch")]
+impl<I2C: embedded_hal::i2c::I2c> TouchPoller for Ft6336u<I2C> {
+    fn poll_point(&mut self) -> Option<TouchPoint> {
+        self.point().ok().flatten()
+    }
+}
 #[cfg(feature = "debug")]
 use usbd_serial::SerialPort;
 
@@ -265,31 +333,64 @@ fn main() -> ! {
         (device.build(), reset)
     }));
 
+    #[cfg(not(feature = "3inch"))]
     let touch_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio12.reconfigure();
+    #[cfg(feature = "3inch")]
+    let touch_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
+        pins.gpio34.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let touch_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio13.reconfigure();
-    let touch_i2c = hal::I2C::i2c0(
-        pac.I2C0,
+    #[cfg(feature = "3inch")]
+    let touch_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
+        pins.gpio35.reconfigure();
+    #[cfg(not(feature = "3inch"))]
+    let mut touch = {
+        let touch_i2c = hal::I2C::i2c0(
+            pac.I2C0,
+            touch_sda,
+            touch_scl,
+            400.kHz(),
+            &mut pac.RESETS,
+            &clocks.system_clock,
+        );
+        let mut touch = Cst816d::new(touch_i2c);
+        let _ = touch.init();
+        touch
+    };
+    #[cfg(feature = "3inch")]
+    let shared_i2c = core::cell::RefCell::new(hal::I2C::i2c1(
+        pac.I2C1,
         touch_sda,
         touch_scl,
         400.kHz(),
         &mut pac.RESETS,
         &clocks.system_clock,
-    );
-    let mut touch = Cst816d::new(touch_i2c);
-    let _ = touch.init();
+    ));
+    #[cfg(feature = "3inch")]
+    let mut touch = {
+        let mut touch = Ft6336u::new(SharedI2c::new(&shared_i2c));
+        let _ = touch.init();
+        touch
+    };
 
     // Hardware-latched falling edge on GPIO29 (CST816D INT) so short taps
     // during DMA or QR decoding are never missed.
+    #[cfg(not(feature = "3inch"))]
     let mut touch_irq = pins.gpio29.into_pull_up_input();
+    #[cfg(feature = "3inch")]
+    let mut touch_irq = pins.gpio25.into_pull_up_input();
     touch_irq.set_interrupt_enabled(Interrupt::EdgeLow, true);
     touch_irq.clear_interrupt(Interrupt::EdgeLow);
 
+    #[cfg(not(feature = "3inch"))]
     let camera_sda: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio22.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let camera_scl: hal::gpio::Pin<_, hal::gpio::FunctionI2C, hal::gpio::PullUp> =
         pins.gpio23.reconfigure();
+    #[cfg(not(feature = "3inch"))]
     let camera_i2c = hal::I2C::i2c1(
         pac.I2C1,
         camera_sda,
@@ -298,6 +399,9 @@ fn main() -> ! {
         &mut pac.RESETS,
         &clocks.system_clock,
     );
+    #[cfg(feature = "3inch")]
+    let mut camera = Ov5640::new(SharedI2c::new(&shared_i2c));
+    #[cfg(not(feature = "3inch"))]
     let mut camera = Ov5640::new(camera_i2c);
     let mut camera_initialized = false;
 
@@ -1098,16 +1202,16 @@ fn main() -> ! {
     }
 }
 
-fn poll_scan_touch<I2C: embedded_hal::i2c::I2c>(
-    touch: &mut Cst816d<I2C>,
+fn poll_scan_touch<Touch: TouchPoller>(
+    touch: &mut Touch,
     scan_touch_active: &mut bool,
     scan_last_touch: &mut (u16, u16),
     scan_tracker: &mut TouchTracker,
     cancelled: &mut bool,
     zoom_toggled: &mut bool,
 ) {
-    match touch.point() {
-        Ok(None) if *scan_touch_active => {
+    match touch.poll_point() {
+        None if *scan_touch_active => {
             *scan_touch_active = false;
             if let Some(event) = scan_tracker.event(UiEvent::TouchUp {
                 x: scan_last_touch.0,
@@ -1125,8 +1229,8 @@ fn poll_scan_touch<I2C: embedded_hal::i2c::I2c>(
                 }
             }
         }
-        Ok(None) => {}
-        Ok(Some(point)) if !*scan_touch_active => {
+        None => {}
+        Some(point) if !*scan_touch_active => {
             *scan_touch_active = true;
             *scan_last_touch = (point.x, point.y);
             let _ = scan_tracker.event(UiEvent::TouchDown {
@@ -1134,8 +1238,7 @@ fn poll_scan_touch<I2C: embedded_hal::i2c::I2c>(
                 y: point.y,
             });
         }
-        Ok(Some(point)) => *scan_last_touch = (point.x, point.y),
-        _ => {}
+        Some(point) => *scan_last_touch = (point.x, point.y),
     }
 }
 

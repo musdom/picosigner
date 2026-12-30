@@ -5,8 +5,8 @@
 //! geometry comes from [`crate::layout`], which the hit-tests read too, so a
 //! control is touchable exactly where it is drawn.
 
+use crate::alloc::string::ToString;
 use core::convert::Infallible;
-
 use embedded_graphics::{
     pixelcolor::Rgb565,
     prelude::{DrawTarget, Drawable, Point, Primitive},
@@ -139,9 +139,9 @@ where
         let row_top = WALLET_LIST_TOP + visible_index as i32 * WALLET_LIST_ROW_HEIGHT;
         let identity_top = row_top + (WALLET_LIST_ROW_HEIGHT - 24) / 2;
         let network = match wallet.network {
-            rp2350_2inch_bsc::Network::Mainnet => Network::Mainnet,
-            rp2350_2inch_bsc::Network::Testnet4 => Network::Testnet4,
-            rp2350_2inch_bsc::Network::Signet => Network::Signet,
+            rp2350_bsc::Network::Mainnet => Network::Mainnet,
+            rp2350_bsc::Network::Testnet4 => Network::Testnet4,
+            rp2350_bsc::Network::Signet => Network::Signet,
         };
         draw_wallet_identity(
             target,
@@ -268,7 +268,7 @@ where
             let label = alloc::format!("{:>2}. {}", position + 1, word);
             Text::new(
                 &label,
-                small_text_point(4 + column as i32 * 120, 47 + row as i32 * 17),
+                small_text_point(4 + column * 120, 47 + row as i32 * 17),
                 fonts.small(palette::TEXT),
             )
             .draw(target)
@@ -419,7 +419,7 @@ fn draw_review<D>(
     .unwrap();
     let fee = match review.fee_sat {
         Some(value) => alloc::format!("Fee: {value} sats"),
-        None => alloc::format!("Fee: unavailable"),
+        None => "Fee: unavailable".to_string(),
     };
     Text::new(
         &fee,

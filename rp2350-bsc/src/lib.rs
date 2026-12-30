@@ -1,11 +1,18 @@
 #![no_std]
-
 //! Small, mockable interfaces and safety-critical board models.
 //!
 //! Hardware-specific code should adapt the RP2350 peripherals to these types.
 //! In particular, no caller should write the seed directly to flash or use a
 //! raw XIP flash operation without going through [`TransactionalSeedStore`]
 //! and [`FlashCoordinator`].
+
+#[cfg(all(feature = "2inch", feature = "3inch"))]
+compile_error!("select exactly one display profile: enable 2inch or 3inch, not both");
+
+#[cfg(all(feature = "embedded", feature = "3inch", target_os = "none"))]
+compile_error!(
+    "the 3inch profile is not supported by the embedded framebuffer; memory and camera buffering must be redesigned first"
+);
 
 #[cfg(test)]
 extern crate std;
@@ -17,8 +24,14 @@ use core::convert::Infallible;
 
 use rand_core::{CryptoRng, RngCore};
 
+pub mod profile;
+pub use profile::{BoardProfile, CameraPins, LcdPins, TouchBus, TouchController, TouchPins};
+
 #[cfg(feature = "embedded")]
 pub mod display;
+#[cfg(feature = "3inch")]
+#[path = "3inch/mod.rs"]
+pub mod display_3inch;
 #[cfg(feature = "embedded")]
 pub mod framebuffer;
 #[cfg(any(feature = "embedded", test))]
@@ -34,12 +47,46 @@ pub use display::{Orientation, WaveshareLcd};
 pub use ov5640::{CameraExposure, CameraFormat, Ov5640, SensorZoom};
 #[cfg(feature = "embedded")]
 pub use rp2350::{Rp2350FlashCoordinator, Rp2350NorFlash, Rp2350Trng};
+#[cfg(all(feature = "embedded", not(feature = "3inch")))]
+pub use touch::Cst816d;
+#[cfg(all(feature = "embedded", feature = "3inch"))]
+pub use touch::Ft6336u;
 #[cfg(feature = "embedded")]
-pub use touch::{Cst816d, TouchEvent, TouchPoint, TouchSample};
+pub use touch::{TouchEvent, TouchPoint, TouchSample};
 
-pub const DISPLAY_WIDTH: usize = 240;
-pub const DISPLAY_HEIGHT: usize = 320;
+#[cfg(not(feature = "3inch"))]
+pub use display_2inch::BOARD_PROFILE;
+#[cfg(feature = "3inch")]
+pub use display_3inch::BOARD_PROFILE;
+
+const _: () = assert!(BOARD_PROFILE.width > 0 && BOARD_PROFILE.height > 0);
+
+#[cfg(not(feature = "3inch"))]
+#[path = "2inch/mod.rs"]
+pub mod display_2inch;
+
+// Host/test builds and configurations without an explicit profile use 2-inch.
+#[cfg(not(feature = "3inch"))]
+pub use display_2inch::constants::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
+#[cfg(feature = "3inch")]
+pub use display_3inch::constants::{DISPLAY_HEIGHT, DISPLAY_WIDTH};
 pub const FRAMEBUFFER_BYTES: usize = DISPLAY_WIDTH * DISPLAY_HEIGHT * 2;
+const _: () = assert!(FRAMEBUFFER_BYTES == DISPLAY_WIDTH * DISPLAY_HEIGHT * 2);
+
+/// RP2350 SRAM budget checks that keep the current single-framebuffer design
+/// honest at compile time. The 2-inch profile passes; larger framebuffers must
+/// redesign heap/stack/capture budgeting before they can be enabled.
+#[cfg(all(feature = "embedded", target_os = "none"))]
+const _: () = {
+    const RP2350_SRAM_BYTES: usize = 512 * 1024;
+    const CORE1_DECODER_STACK_BYTES: usize = 32 * 1024;
+    const HEAP_BYTES: usize = 128 * 1024;
+    const MIN_OTHER_HEADROOM_BYTES: usize = 64 * 1024;
+    assert!(
+        FRAMEBUFFER_BYTES + CORE1_DECODER_STACK_BYTES + HEAP_BYTES + MIN_OTHER_HEADROOM_BYTES
+            <= RP2350_SRAM_BYTES
+    );
+};
 pub const CAMERA_GRAY_WIDTH: usize = 120;
 pub const CAMERA_GRAY_HEIGHT: usize = 160;
 /// Native QR scan area. The decoder samples the RGB565 frame directly, so it
@@ -1212,5 +1259,42 @@ mod tests {
         assert!(a.claim_slice(9).is_none());
         assert!(!a.is_claimed());
         assert!(a.claim().is_some());
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn selected_profile_matches_display_dimensions() {
+        assert_eq!(BOARD_PROFILE.width as usize, DISPLAY_WIDTH);
+        assert_eq!(BOARD_PROFILE.height as usize, DISPLAY_HEIGHT);
+        assert_eq!(FRAMEBUFFER_BYTES, DISPLAY_WIDTH * DISPLAY_HEIGHT * 2);
+    }
+
+    #[cfg(not(feature = "3inch"))]
+    #[test]
+    fn two_inch_profile_uses_cst816d_and_i2c0() {
+        let profile = display_2inch::BOARD_PROFILE;
+        assert_eq!(profile.touch_controller, TouchController::Cst816d);
+        assert_eq!(profile.touch.bus, TouchBus::I2c0);
+        assert_eq!(profile.touch.address, 0x15);
+        assert_eq!(profile.lcd.spi, 0);
+        assert_eq!(profile.lcd.sck, 18);
+        assert_eq!(profile.lcd.mosi, 19);
+    }
+
+    #[cfg(feature = "3inch")]
+    #[test]
+    fn three_inch_profile_uses_ft6336u_and_i2c1() {
+        let profile = display_3inch::BOARD_PROFILE;
+        assert_eq!(profile.touch_controller, TouchController::Ft6336u);
+        assert_eq!(profile.touch.bus, TouchBus::I2c1);
+        assert_eq!(profile.touch.address, 0x38);
+        assert_eq!(profile.lcd.spi, 0);
+        assert_eq!(profile.lcd.sck, 18);
+        assert_eq!(profile.lcd.mosi, 19);
+        assert_eq!((profile.width, profile.height), (320, 480));
     }
 }

@@ -11,4 +11,3 @@ host = []
 
 [dependencies]
 embedded-graphics = { version = "0.8.1", default-features = false }
-

@@ -31,9 +31,13 @@ jobs:
 
       - uses: extractions/setup-just@v2
 
-      # Formatting, clippy, host tests + golden images, and the embedded build.
+      # Formatting, clippy, host tests + golden images, and the 2-inch embedded build.
       - name: just test
         run: just test
+
+      # The 3.5-inch profile uses different touch and display hardware.
+      - name: just test 3inch
+        run: just test 3inch
 
       # A golden mismatch writes the actual render beside its baseline; upload
       # them so a UI regression can be inspected without reproducing locally.

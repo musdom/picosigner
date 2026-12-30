@@ -3,13 +3,18 @@
 //! [`init_display!`] expands to the pin/SPI/panel reset sequence so every
 //! embedded binary and the panic handler bring the panel up identically.
 
-/// Bring up the Waveshare 2-inch LCD on SPI0 and return an initialized
+/// Bring up the configured display profile on SPI0 and return an initialized
 /// `WaveshareLcd`.
 ///
 /// `$pac` and `$pins` must be owned local variables: the macro moves `SPI0`
-/// out of the peripherals and the five display pins out of the pin bank, and
-/// borrows `RESETS`. Pin map: CLK=18, MOSI=19, DC=16, CS=17, RST=20. The
-/// backlight (GPIO15) stays with the caller.
+/// out of the peripherals and the profile-selected control pins out of the
+/// pin bank, and borrows `RESETS`.
+///
+/// Pin map:
+/// - 2-inch profile (default): CLK=18, MOSI=19, DC=16, CS=17, RST=20
+/// - 3.5-inch profile: CLK=18, MOSI=19, DC=20, CS=21, RST=23
+///
+/// The backlight pin stays with the caller.
 ///
 /// `freq:` is the peripheral clock feeding SPI0 (normally
 /// `clocks.peripheral_clock.freq()`); the panic path hardcodes 150 MHz. If
@@ -38,11 +43,19 @@ macro_rules! init_display {
             <u32 as $crate::hw::fugit::RateExtU32>::MHz(75u32),
             $crate::hw::embedded_hal::spi::MODE_0,
         );
+        #[cfg(not(feature = "3inch"))]
         let mut display = $crate::hw::board::WaveshareLcd::new(
             spi,
             $pins.gpio16.into_push_pull_output(),
             $pins.gpio17.into_push_pull_output(),
             $pins.gpio20.into_push_pull_output(),
+        );
+        #[cfg(feature = "3inch")]
+        let mut display = $crate::hw::board::WaveshareLcd::new(
+            spi,
+            $pins.gpio20.into_push_pull_output(),
+            $pins.gpio21.into_push_pull_output(),
+            $pins.gpio23.into_push_pull_output(),
         );
         display.init($delay, $orientation);
         display

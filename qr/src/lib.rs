@@ -131,7 +131,6 @@ fn compact_reed_solomon(data: &[u8], degree: usize) -> [u8; 10] {
 }
 
 #[inline]
-
 fn compact_function_patterns(modules: &mut [bool], reserved: &mut [bool], side: usize) {
     matrix::finder(modules, reserved, side, 0, 0);
     matrix::finder(modules, reserved, side, side - 7, 0);
@@ -226,9 +225,8 @@ fn compact_format_info(modules: &mut [bool], side: usize) {
         (8, 1),
         (8, 0),
     ];
-    for index in 0..15 {
+    for (index, &(x, y)) in first.iter().enumerate() {
         let bit = (value >> (14 - index)) & 1 != 0;
-        let (x, y) = first[index];
         modules[matrix::index(side, x, y)] = bit;
         let (x, y) = if index < 7 {
             (8, side - 1 - index)
@@ -384,7 +382,6 @@ fn export_functional_patterns() -> ([bool; EXPORT_QR_MODULES], [bool; EXPORT_QR_
 }
 
 #[inline]
-
 fn export_format_coordinates() -> [(usize, usize); 30] {
     [
         (0, 8),
