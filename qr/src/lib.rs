@@ -131,7 +131,6 @@ fn compact_reed_solomon(data: &[u8], degree: usize) -> [u8; 10] {
 }
 
 #[inline]
-
 fn compact_function_patterns(modules: &mut [bool], reserved: &mut [bool], side: usize) {
     matrix::finder(modules, reserved, side, 0, 0);
     matrix::finder(modules, reserved, side, side - 7, 0);
@@ -384,7 +383,6 @@ fn export_functional_patterns() -> ([bool; EXPORT_QR_MODULES], [bool; EXPORT_QR_
 }
 
 #[inline]
-
 fn export_format_coordinates() -> [(usize, usize); 30] {
     [
         (0, 8),
