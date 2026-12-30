@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
 
+[features]
+default = []
+2inch = ["picosigner/2inch", "rp2350-bsc/2inch"]
+3inch = ["picosigner/3inch", "rp2350-bsc/3inch"]
+
 [dependencies]
 base64 = "0.22.1"
 embedded-graphics = "0.8.2"

@@ -29,8 +29,8 @@ use rusttype::Font;
 
 use crate::{app::AppState, palette};
 
-pub const DISPLAY_WIDTH: u32 = 240;
-pub const DISPLAY_HEIGHT: u32 = 320;
+pub const DISPLAY_WIDTH: u32 = rp2350_bsc::DISPLAY_WIDTH as u32;
+pub const DISPLAY_HEIGHT: u32 = rp2350_bsc::DISPLAY_HEIGHT as u32;
 
 const UI_FONT: &[u8] = include_bytes!("../assets/subset-font.ttf");
 const FONT_SIZE: u32 = 20;

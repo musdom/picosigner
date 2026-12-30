@@ -8,8 +8,14 @@ host_libs := "-p picosigner -p picosigner-ui -p picosigner-qr -p picosigner-wall
 flash mode="":
     cargo run --release --bin picosigner {{ if mode == "debug" { "--features debug" } else { "" } }}
 
-emulate *args:
-    cargo run --target {{ host }} -p picosigner-emulator -- {{ args }}
+emulate profile="default" *args:
+    @set -- {{ args }}; \
+    if [ "${1:-}" = "--" ]; then shift; fi; \
+    case "{{ profile }}" in \
+      default) cargo run --target {{ host }} -p picosigner-emulator -- "$@" ;; \
+      2inch|3inch) cargo run --target {{ host }} -p picosigner-emulator --features {{ profile }} -- "$@" ;; \
+      *) echo "unknown profile: {{ profile }} (use default, 2inch, or 3inch)" >&2; exit 2 ;; \
+    esac
 
 # Everything CI runs. Use this before pushing.
 default: test
