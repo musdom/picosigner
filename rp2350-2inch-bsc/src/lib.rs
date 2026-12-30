@@ -1,5 +1,4 @@
 #![no_std]
-
 //! Small, mockable interfaces and safety-critical board models.
 //!
 //! Hardware-specific code should adapt the RP2350 peripherals to these types.

@@ -10,13 +10,26 @@ embedded-graphics = "0.8.2"
 embedded-graphics-simulator = "0.8.0"
 getrandom = "0.2.17"
 heapless = "0.9.4"
-picosigner = { path = "../picosigner", default-features = false, features = ["host"] }
-rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false, features = ["host"] }
-picosigner-qr = { path = "../qr", default-features = false, features = ["host"] }
-picosigner-ui = { path = "../ui", default-features = false, features = ["host"] }
-picosigner-wallet = { path = "../wallet", default-features = false, features = ["host"] }
+picosigner = { path = "../picosigner", default-features = false, features = [
+  "host",
+] }
+picosigner-qr = { path = "../qr", default-features = false, features = [
+  "host",
+] }
+picosigner-ui = { path = "../ui", default-features = false, features = [
+  "host",
+] }
+picosigner-wallet = { path = "../wallet", default-features = false, features = [
+  "host",
+] }
+rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false, features = [
+  "host",
+] }
 
 [dev-dependencies]
+bitcoin = { version = "0.32.8", default-features = false, features = [
+  "secp-lowmemory",
+  "std",
+] }
 quircs = { package = "quircs-nostd", path = "../quircs" }
-bitcoin = { version = "0.32.8", default-features = false, features = ["secp-lowmemory", "std"] }
 tempfile = "3.20.0"

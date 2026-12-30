@@ -262,7 +262,7 @@ impl WalletSecret {
     }
 }
 
-pub fn bip39_words_by_prefix<'a>(prefix: &'a str) -> &'a [&'static str] {
+pub fn bip39_words_by_prefix(prefix: &str) -> &[&'static str] {
     Language::English.words_by_prefix(prefix)
 }
 

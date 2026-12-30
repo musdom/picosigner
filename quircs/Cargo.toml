@@ -18,4 +18,3 @@ thiserror = { version = "2", default-features = false }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
-
