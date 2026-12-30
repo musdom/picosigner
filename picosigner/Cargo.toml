@@ -29,21 +29,21 @@ host = [
 debug = ["picosigner-wallet/debug"]
 
 [dependencies]
-rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false }
-picosigner-ui = { path = "../ui", default-features = false }
-picosigner-qr = { path = "../qr", default-features = false }
-picosigner-wallet = { path = "../wallet", default-features = false }
-embedded-graphics = "0.8.1"
-embedded-ttf = { path = "../embedded-ttf" }
 embedded-alloc = { version = "0.7.0", default-features = false, features = [
   "llff",
 ], optional = true }
+embedded-graphics = "0.8.1"
 embedded-hal = { version = "1.0.0", optional = true }
+embedded-ttf = { path = "../embedded-ttf" }
 fugit = { version = "0.3.7", optional = true }
 heapless = "0.9.4"
+picosigner-qr = { path = "../qr", default-features = false }
+picosigner-ui = { path = "../ui", default-features = false }
+picosigner-wallet = { path = "../wallet", default-features = false }
 pio = { version = "0.3.0", optional = true }
 quircs = { package = "quircs-nostd", path = "../quircs", optional = true }
 rp-binary-info = { version = "0.1.2", optional = true }
+rp2350-2inch-bsc = { path = "../rp2350-2inch-bsc", default-features = false }
 rp235x-hal = { version = "0.4.0", features = [
   "binary-info",
   "critical-section-impl",
