@@ -6,4 +6,10 @@ if ! command -v taplo >/dev/null 2>&1; then
   exit 1
 fi
 
-taplo fmt --check
+taplo fmt
+
+if ! git diff --quiet -- '*.toml'; then
+  echo "Taplo formatted TOML files. Review and commit the changes, then push again." >&2
+  git diff -- '*.toml'
+  exit 1
+fi
