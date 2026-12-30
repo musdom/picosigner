@@ -18,9 +18,6 @@ heapless = "0.9.4"
 picosigner = { path = "../picosigner", default-features = false, features = [
   "host",
 ] }
-rp2350-bsc = { path = "../rp2350-bsc", default-features = false, features = [
-  "host",
-] }
 picosigner-qr = { path = "../qr", default-features = false, features = [
   "host",
 ] }
@@ -30,11 +27,14 @@ picosigner-ui = { path = "../ui", default-features = false, features = [
 picosigner-wallet = { path = "../wallet", default-features = false, features = [
   "host",
 ] }
+rp2350-bsc = { path = "../rp2350-bsc", default-features = false, features = [
+  "host",
+] }
 
 [dev-dependencies]
-quircs = { package = "quircs-nostd", path = "../quircs" }
 bitcoin = { version = "0.32.8", default-features = false, features = [
   "secp-lowmemory",
   "std",
 ] }
+quircs = { package = "quircs-nostd", path = "../quircs" }
 tempfile = "3.20.0"

@@ -11,10 +11,10 @@ host = []
 
 [dependencies]
 heapless = { version = "0.9.4", default-features = false }
+minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
 miniz_oxide = { version = "0.8.9", default-features = false, features = [
   "with-alloc",
 ] }
-minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
 quircs = { package = "quircs-nostd", path = "../quircs", optional = true }
 ur = { version = "0.5.2", default-features = false }
 

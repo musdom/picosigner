@@ -19,13 +19,13 @@ embedded = [
 host = []
 
 [dependencies]
+critical-section = { version = "1.2.0", default-features = false, optional = true }
 embedded-graphics = { version = "0.8.1", default-features = false, optional = true }
 embedded-hal = { version = "1.0.0", default-features = false, optional = true }
 rand_core = { version = "0.9.3", default-features = false }
 rp235x-hal = { version = "0.4.0", default-features = false, features = [
   "critical-section-impl",
 ], optional = true }
-critical-section = { version = "1.2.0", default-features = false, optional = true }
 
 # Hardware diagnostics. They exercise the real drivers in this crate, and use
 # `picosigner` for its panic handler (which reports on the LCD), its heap, and
@@ -33,13 +33,13 @@ critical-section = { version = "1.2.0", default-features = false, optional = tru
 # which Cargo permits, and it keeps the diagnostics next to the drivers they
 # test instead of inside the firmware binary.
 [dev-dependencies]
-picosigner = { path = "../picosigner", default-features = false, features = [
-  "embedded",
-] }
 embedded-graphics = "0.8.1"
 embedded-hal = "1.0.0"
 fugit = "0.3.7"
 heapless = "0.9.4"
+picosigner = { path = "../picosigner", default-features = false, features = [
+  "embedded",
+] }
 picosigner-qr = { path = "../qr", default-features = false, features = [
   "embedded",
 ] }

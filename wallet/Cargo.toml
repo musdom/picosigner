@@ -18,11 +18,11 @@ debug = []
 
 [dependencies]
 bdk_wallet = { version = "3.2.0", default-features = false, optional = true }
-bitcoin = { version = "0.32.8", default-features = false, features = [
-  "secp-lowmemory",
-], optional = true }
 bip39 = { version = "2.2.2", default-features = false, features = [
   "alloc",
+], optional = true }
+bitcoin = { version = "0.32.8", default-features = false, features = [
+  "secp-lowmemory",
 ], optional = true }
 miniscript = { version = "12.3.8", default-features = false, features = [
   "no-std",
