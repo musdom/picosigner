@@ -11,7 +11,7 @@ use hal::Clock;
 // Panic handler comes from the `picosigner` library, which renders the
 // panic location and message on the LCD.
 use picosigner as _;
-use rp2350_bsc::{Orientation, WaveshareLcd};
+use rp2350_bsc::Orientation;
 use rp235x_hal as hal;
 
 #[link_section = ".start_block"]
@@ -43,23 +43,18 @@ fn main() -> ! {
         &mut pac.RESETS,
     );
 
-    // Waveshare RP2350-Touch-LCD-2: SPI0 CLK=18, MOSI=19.
-    let clk = pins.gpio18.into_function::<hal::gpio::FunctionSpi>();
-    let mosi = pins.gpio19.into_function::<hal::gpio::FunctionSpi>();
-    let spi = hal::spi::Spi::<_, _, _, 8>::new(pac.SPI0, (mosi, clk)).init(
-        &mut pac.RESETS,
-        clocks.peripheral_clock.freq(),
-        62_500.kHz(),
-        embedded_hal::spi::MODE_0,
+    // Keep diagnostic display bring-up in lockstep with firmware + panic path.
+    let mut display = picosigner::init_display!(
+        pac,
+        pins,
+        delay: &mut timer,
+        freq: clocks.peripheral_clock.freq(),
+        orientation: Orientation::Landscape,
     );
-
-    let dc = pins.gpio16.into_push_pull_output();
-    let cs = pins.gpio17.into_push_pull_output();
-    let rst = pins.gpio20.into_push_pull_output();
+    #[cfg(not(feature = "3inch"))]
     let mut backlight = pins.gpio15.into_push_pull_output();
-
-    let mut display = WaveshareLcd::new(spi, dc, cs, rst);
-    display.init(&mut timer, Orientation::Landscape);
+    #[cfg(feature = "3inch")]
+    let mut backlight = pins.gpio22.into_push_pull_output();
     embedded_hal::digital::OutputPin::set_high(&mut backlight).unwrap();
 
     loop {
