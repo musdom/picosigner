@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+if ! command -v taplo >/dev/null 2>&1; then
+  echo "Taplo is required. Install taplo-cli, then retry." >&2
+  exit 1
+fi
+
+taplo fmt --check
