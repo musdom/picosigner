@@ -225,9 +225,8 @@ fn compact_format_info(modules: &mut [bool], side: usize) {
         (8, 1),
         (8, 0),
     ];
-    for index in 0..15 {
+    for (index, &(x, y)) in first.iter().enumerate() {
         let bit = (value >> (14 - index)) & 1 != 0;
-        let (x, y) = first[index];
         modules[matrix::index(side, x, y)] = bit;
         let (x, y) = if index < 7 {
             (8, side - 1 - index)
