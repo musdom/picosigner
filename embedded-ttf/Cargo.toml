@@ -3,8 +3,8 @@ edition = "2021"
 name = "embedded-ttf"
 version = "0.2.2-picosigner.1"
 authors = [
-    "Florian Blasius <flovanpt@posteo.de>",
-    "Benoit Peccatte <benoit.peccatte@ruder.io>",
+  "Florian Blasius <flovanpt@posteo.de>",
+  "Benoit Peccatte <benoit.peccatte@ruder.io>",
 ]
 description = "PicoSigner fork of embedded-ttf with bounded alpha blending"
 keywords = ["text", "font", "embedded", "no_std"]
