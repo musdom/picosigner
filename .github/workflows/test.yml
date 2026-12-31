@@ -27,7 +27,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsdl2-dev
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Install ARM bare-metal toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
+
 
       - uses: extractions/setup-just@v2
 
@@ -55,7 +59,11 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup target add thumbv8m.main-none-eabihf
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Install ARM bare-metal toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi
+
 
       - uses: extractions/setup-just@v2
 
