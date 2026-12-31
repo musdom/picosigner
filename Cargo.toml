@@ -20,3 +20,27 @@ panic = "abort"
 lto = true
 codegen-units = 1
 opt-level = 3
+
+# Host profile for the emulator, screenshots, and host tests:
+# omits DWARF debuginfo (which caused ~115 MB/binary bloat) while keeping fast
+# incremental opt-level 0 builds for workspace crates and optimizing only the
+# few CPU-hot crates used by QR decoding, BIP39, and PNG goldens.
+[profile.host]
+inherits = "dev"
+debug = false
+panic = "unwind"
+
+[profile.host.package.quircs-nostd]
+opt-level = 2
+
+[profile.host.package.sha2]
+opt-level = 2
+
+[profile.host.package.image]
+opt-level = 2
+
+[profile.host.package.png]
+opt-level = 2
+
+[profile.host.package.flate2]
+opt-level = 2

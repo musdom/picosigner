@@ -9,7 +9,7 @@ flash mode="":
     cargo run --release --bin picosigner {{ if mode == "debug" { "--features debug" } else { "" } }}
 
 emulate *args:
-    cargo run --target {{ host }} -p picosigner-emulator -- {{ args }}
+    cargo run --target {{ host }} --profile host -p picosigner-emulator -- {{ args }}
 
 # Everything CI runs. Use this before pushing.
 default: test
@@ -21,16 +21,16 @@ test: fmt-check lint test-host check-embedded
 # diagnostics in rp2350-2inch-bsc/examples only build for the board, and
 # `check-embedded` covers those.
 test-host:
-    cargo test --target {{ host }} --no-default-features --features host {{ host_libs }} --lib
-    cargo test --target {{ host }} -p picosigner-emulator
+    cargo test --target {{ host }} --profile host --no-default-features --features host {{ host_libs }} --lib
+    cargo test --target {{ host }} --profile host -p picosigner-emulator
 
 # Re-render every golden baseline. Review the diff before committing.
 bless:
-    UPDATE_GOLDEN=1 cargo test --target {{ host }} -p picosigner-emulator --test golden
+    UPDATE_GOLDEN=1 cargo test --target {{ host }} --profile host -p picosigner-emulator --test golden
 
 # Render the UI to PNGs for offline review.
 screenshots out="screenshots":
-    cargo run --target {{ host }} -p picosigner-emulator --example screenshots -- "{{ out }}"
+    cargo run --target {{ host }} --profile host -p picosigner-emulator --example screenshots -- "{{ out }}"
 
 # The firmware and every hardware diagnostic must still build for the board.
 check-embedded:
@@ -57,9 +57,9 @@ fmt-check:
 # encoders and the signing path) where a drive-by fix costs a reviewer more
 # than it saves. Clearing that backlog is its own reviewable change.
 lint:
-    cargo clippy --no-deps --target {{ host }} -p picosigner-emulator -- -D warnings
-    cargo clippy --no-deps --target {{ host }} --no-default-features --features host -p picosigner-ui -- -D warnings
-    -cargo clippy --no-deps --target {{ host }} --no-default-features --features host -p picosigner -p picosigner-wallet -p picosigner-qr -p rp2350-2inch-bsc -p embedded-ttf
+    cargo clippy --no-deps --target {{ host }} --profile host -p picosigner-emulator -- -D warnings
+    cargo clippy --no-deps --target {{ host }} --profile host --no-default-features --features host -p picosigner-ui -- -D warnings
+    -cargo clippy --no-deps --target {{ host }} --profile host --no-default-features --features host -p picosigner -p picosigner-wallet -p picosigner-qr -p rp2350-2inch-bsc -p embedded-ttf
 
 # Static RAM and flash use of the release firmware, against the budget in
 # conteng/stage2-refactor.md. `bss` must not grow.

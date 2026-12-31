@@ -21,15 +21,18 @@ rand_core = { version = "0.9.3", default-features = false }
 rp235x-hal = { version = "0.4.0", default-features = false, features = ["critical-section-impl"], optional = true }
 critical-section = { version = "1.2.0", default-features = false, optional = true }
 
+[dev-dependencies]
+embedded-hal = "1.0.0"
+
 # Hardware diagnostics. They exercise the real drivers in this crate, and use
 # `picosigner` for its panic handler (which reports on the LCD), its heap, and
 # — for `qr` — its fonts and scan overlay. That is a dev-dependency cycle,
 # which Cargo permits, and it keeps the diagnostics next to the drivers they
-# test instead of inside the firmware binary.
-[dev-dependencies]
+# test instead of inside the firmware binary. Gated to ARM so host tests do not
+# compile the RP2350 HAL/PIO stack or unify `embedded` features on x86_64.
+[target.'cfg(target_arch = "arm")'.dev-dependencies]
 picosigner = { path = "../picosigner", default-features = false, features = ["embedded"] }
 embedded-graphics = "0.8.1"
-embedded-hal = "1.0.0"
 fugit = "0.3.7"
 heapless = "0.9.4"
 picosigner-qr = { path = "../qr", default-features = false, features = ["embedded"] }
